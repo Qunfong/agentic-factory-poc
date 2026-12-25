@@ -550,3 +550,11 @@ No "Catch-up plan" was saved (Q63), so Qun told Claude Code to choose: the three
 - F70 replay with `publish.py` from `f70-wi1` on a copy of `ReadingControllerTest`: declared edit accepted; one `@Test` commented out rejected (`dropped from 2 to 1`); undeclared edit rejected by the path guard.
 - Cowork finding 1: `acceptance` is informational (ADR-0007) and `required` does not fail on it. The log says 19 ACs without a scenario. Why `spec/F70` run 51776100786 was green is not investigated.
 - Cowork finding 2: agreed, the `publish.yml` exemption in [PR #84](https://github.com/Qunfong/agentic-factory-poc/pull/84) waits for Qun's explicit approval.
+
+## Catch-up plan step 2: why the production job waits (Claude Code, 2026-12-25 23:17 UTC)
+No defect. [Run 45793906119](https://github.com/Qunfong/agentic-factory-poc/actions/runs/45793906119) (commit `92154d0`) has `build`, `release-record` and `staging` green and `production` in state `waiting`: the `production` environment has a required reviewer (`Qunfong`, `prevent_self_review` false), so the release gate holds until Qun approves or rejects. GitHub fails an unapproved job after 30 days, here about 2026-12-26 09:40 UTC.
+
+- The fail-closed step should pass after approval: an anonymous read of the environment returns 200 and the rules include `required_reviewers`. Not proven until it runs.
+- Both deploy steps in `60-release.yml` are `echo` placeholders, so approving deploys nothing. R6 stays open until there is a deploy target (Qun's decision).
+- ADR-0017 and the `60-release.yml` header still say reviewers cannot be configured; that is outdated since the repo is public. R4 trigger "environment reviewers become configurable" has fired.
+- Proposal, not built: a `concurrency` group on the `production` job so a newer release replaces an older waiting one. It must not cancel a running deploy once a real deploy step exists.
