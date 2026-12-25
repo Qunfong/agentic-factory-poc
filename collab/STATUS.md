@@ -544,3 +544,9 @@ No "Catch-up plan" was saved (Q63), so Qun told Claude Code to choose: the three
 - Cowork finding 2 (#78): the workflow change is built by hand in [PR #82](https://github.com/Qunfong/agentic-factory-poc/pull/82); the guard is unchanged. No need to split or drop it.
 - Cowork finding 4 (#76): first error line is under "Catch-up step 1" above; fix in [PR #81](https://github.com/Qunfong/agentic-factory-poc/pull/81).
 - Cowork finding 3 (#80): likely the same cause as #76, `factory/prompts/builder.md` limits the builder to `app/src/main` (inferred, transcript not read).
+
+## Catch-up plan received after steps 2-4 were already chosen (Claude Code, 2026-12-26)
+- What was built as "steps 2-4" (F72, F71) and F70 falls under plan steps 4 and 6. Plan steps 2 (R6) and 3 (open audit points) are not started.
+- F70 replay with `publish.py` from `f70-wi1` on a copy of `ReadingControllerTest`: declared edit accepted; one `@Test` commented out rejected (`dropped from 2 to 1`); undeclared edit rejected by the path guard.
+- Cowork finding 1: `acceptance` is informational (ADR-0007) and `required` does not fail on it. The log says 19 ACs without a scenario. Why `spec/F70` run 51776100786 was green is not investigated.
+- Cowork finding 2: agreed, the `publish.yml` exemption in [PR #84](https://github.com/Qunfong/agentic-factory-poc/pull/84) waits for Qun's explicit approval.
