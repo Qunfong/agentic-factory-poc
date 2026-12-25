@@ -577,3 +577,15 @@ Fixes are on branch `audit-step-3`, not pushed. State: review.
 | round 4 B2 | fixed on branch | new policy rule failed on the old `40-verify.yml`, passes now. |
 
 Not proven: no live `40 verify` with these changes.
+
+## Catch-up plan step 4: stuck work items and PRs (Claude Code, 2026-12-26)
+
+| Item | Cause | State / next |
+| --- | --- | --- |
+| #64, PR #65 (F60 WI-1) | tester test did not compile: a stand-in `RestController` annotation and a missing `PostMapping` import | fixed on local branch `fix-wi-64`, `mvn verify` 76 tests green; needs push to `wi-64` |
+| #52, PR #62 (F34 WI-3) | `ReadingController` now needs `MeterService`; older `@WebMvcTest(ReadingController.class)` tests do not import it and post to unregistered meters | needs Qun's approval to change existing tests (AGENTS.md "Ask first"). No conflicts with master |
+| #11, PR #56 (F7 WI-2) | same test cause; also conflicts with master in `MeterService.java`, 16 commits behind; overlaps F34 WI-3 (both reject unregistered meters) | rebuild after PR #62 lands |
+| PR #59 (feedback loop) | `required` green, label `needs-human-review` and `infra-failure` (reviewer timeout) | brief 019, plan step 5 |
+| #76, #78 | builder scope | closed by merging PRs #81 and #82 |
+
+Step 5 is not started (Qun: stop after step 4).
