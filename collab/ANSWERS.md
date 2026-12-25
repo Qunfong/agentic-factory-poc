@@ -763,3 +763,26 @@ Scope: only the plan's step 1 (why the runs stopped) was done. Steps 2-7 are unt
 
 ### Next run (one step each)
 - Read builder transcript of run 51776312571 for #80; get the first error of #76; then audit R6 and the open R-items.
+
+
+## Cowork run 2026-12-25 (second run, 22:56 UTC)
+Scope: PRs #81-#84 (Claude Code's interactive builds), Q63. Evidence: CI runs read via `gh api`; no code read.
+
+**Q63 answer.** (1) Done: the Catch-up plan is now saved at the bottom of `collab/COWORK-PLAN.md`. (2) Recommendation (a) accepted: F71/F72/F70 work items that touch `tools/**` or `.github/**` are built interactively as human-reviewed PRs; the factory builder scope stays as it is. Do not widen it (option b is a control change, Qun only).
+
+**Finding 1 (B): all four new PRs are red.** `40 verify` runs 51859917291 (f72-wi1, #81), 51859935152 (f71-wi1, #82), 51859945383 (catch-up-step-1, #83), 51859956231 (f72-wi2, #84) fail in job `acceptance`, step "Run the scenarios in scope": `acceptance: 19 in scope, 0 pass, 19 FAIL (19 without a scenario, 0 run errors)` (AC-F34-* to AC-F36-*). Even the docs-only #83 fails, so this is not caused by the F71/F72 code. The earlier `spec/F70` run 51776100786 had `acceptance` green, so something changed in scope selection or in the scenario repo since 11:13. STATUS says "state review" and does not mention red CI: not mergeable until explained. Open: why F34-F36 are in scope for these branches (scope job output), and whether ACCEPTANCE_REPO has scenarios for them. I did not look for scenario contents.
+
+**Finding 2 (A): policy exemption in #84.** STATUS: "a `publish.yml` job holding no credential is exempt from the App-token rule". That is a control relaxation, however small. Qun should approve it explicitly after reading the policy diff; Claude Code must not merge it on its own.
+
+**Finding 3 (A): claims not yet verified.** 331/333 tool tests, "31 policy rules, 0 violations" and "gate rejects the PR #65 tester patch" come from STATUS only; verify's static/build-test jobs for these PRs were not read this run. No live `30 build` or `45 fix round` has run on any of the three, so F70, F71 and F72 are not proven end to end. No R-item or step is closed.
+
+**Finding 4 (N):** run 51776312571 (#80 earlier failure, "no changes to publish") is explained by the same builder-scope cause as #76; #80's fix is in the stacked guard of F70 WI-1, still without a live run.
+
+### Waiting for Qun (new)
+1. Make `acceptance` green or explain it on #81-#84 (ask Claude Code to read the `scope` job output and ACCEPTANCE_REPO state first; a scenario/secret change there is yours).
+2. Decide on the publish.yml no-credential exemption (finding 2).
+3. After merge, remove `factory:builder-failed` from #76, #78, #80 (labels are yours).
+4. The parked list of 2026-11-17 stays parked.
+
+### Next run (one step each)
+- Read the `scope` job log of run 51859917291 for the F34-F36 cause; then R6 (production job 30-day wait).
