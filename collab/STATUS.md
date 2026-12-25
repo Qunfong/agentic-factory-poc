@@ -524,3 +524,17 @@ Neither run failed on a key or a limit. Both passed tester and builder and faile
 - #78: the guard works as designed (`DENIED_PREFIXES` in `tools/publish.py`). The spec gives the factory builder a path it may never write.
 - #76: the builder had Edit/Write on the declared `tools/**` paths, had 0 permission denials and ended after 5 turns without a patch. Likely cause (inferred, the run log has no final message): `factory/prompts/builder.md` says "Edit only app/src/main".
 - No guard, prompt or workflow changed.
+
+## Catch-up steps 2-4: F72 WI-1, F71 WI-1, F72 WI-2 built interactively (Claude Code, 2026-12-25)
+No "Catch-up plan" was saved (Q63), so Qun told Claude Code to choose: the three approved work items the factory builder cannot build. State: review. Nothing pushed.
+
+| Step | Branch | Proof | Not proven |
+| --- | --- | --- | --- |
+| 2: F72 WI-1 (#76) | `f72-wi1` | 331 tool tests; test-compile on the tester commit of PR #65 (`b9a14f8`) exits 1 | no live tester run |
+| 3: F71 WI-1 (#78) | `f71-wi1` | `build-test` logs of `wi-11` and `wi-52` parse fully; `wi-52` with empty `Paths:` escalates on 4 context load failures | no live `45 fix round`; actionlint not run |
+| 4: F72 WI-2 (#77) | `f72-wi2`, stacked on `f72-wi1` | gate script from `publish.yml` rejects the PR #65 tester patch; 31 policy rules, 0 violations; 333 tool tests | no live `30 build` (plan step 7); actionlint not run |
+
+- F72 spec, two corrections in WI-2: gate job `permissions: {}` (not `contents: read`, callers grant none) and `publish` needs `!cancelled()`.
+- Policy change to review: a `publish.yml` job holding no credential is exempt from the App-token rule.
+- Finding: F71 escalates only for undeclared tests. `wi-11` and `wi-52` declare the failing tests in `Paths:`, so both still dispatch although the builder cannot edit them. F70 (#80) addresses that side.
+- Also 2026-12-25: Semgrep `p/java` digest re-pinned ([PR #79](https://github.com/Qunfong/agentic-factory-poc/pull/79), same 60 rule IDs); spec F70 merged ([PR #73](https://github.com/Qunfong/agentic-factory-poc/pull/73)).
