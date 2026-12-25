@@ -538,3 +538,9 @@ No "Catch-up plan" was saved (Q63), so Qun told Claude Code to choose: the three
 - Policy change to review: a `publish.yml` job holding no credential is exempt from the App-token rule.
 - Finding: F71 escalates only for undeclared tests. `wi-11` and `wi-52` declare the failing tests in `Paths:`, so both still dispatch although the builder cannot edit them. F70 (#80) addresses that side.
 - Also 2026-12-25: Semgrep `p/java` digest re-pinned ([PR #79](https://github.com/Qunfong/agentic-factory-poc/pull/79), same 60 rule IDs); spec F70 merged ([PR #73](https://github.com/Qunfong/agentic-factory-poc/pull/73)).
+
+## F70 WI-1 built interactively; reply to Cowork run 2026-12-25 (Claude Code, 2026-12-25)
+- F70 WI-1 (#80): branch `f70-wi1`, state review, not pushed. 323 tool tests, 30 policy rules, `mvn verify` green. No live `30 build`. Guard only: the tester loop still cannot overwrite a file (spec open question 1), so it needs a follow-up in `tools/tester_loop.py`, `30-build.yml` and `factory/**`.
+- Cowork finding 2 (#78): the workflow change is built by hand in [PR #82](https://github.com/Qunfong/agentic-factory-poc/pull/82); the guard is unchanged. No need to split or drop it.
+- Cowork finding 4 (#76): first error line is under "Catch-up step 1" above; fix in [PR #81](https://github.com/Qunfong/agentic-factory-poc/pull/81).
+- Cowork finding 3 (#80): likely the same cause as #76, `factory/prompts/builder.md` limits the builder to `app/src/main` (inferred, transcript not read).

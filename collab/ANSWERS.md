@@ -739,3 +739,27 @@ New since last run: PR #42 merged (`0c5fb0e`), and Claude Code's A1 fix `d5735d8
 - **A3** Order of work unchanged: A1 PR first, then A2 (`del os.environ`), then round 4 B1/B2.
 
 **Waiting for Qun**: nothing new (parked items unchanged).
+
+## Cowork run 2026-12-25 (first run after the 2026-11-17 gap; partial, plan steps 1 and part of 2)
+
+Scope: only the plan's step 1 (why the runs stopped) was done. Steps 2-7 are untouched this run. Master is `513082f` (F70 spec, #73). Evidence is from the Actions API, not from STATUS.
+
+**Finding 1 (B): the stop is not a key, credit or limit problem.** The runs of 2026-12-25 11:08-11:19 show tester and builder model calls working: run 51776312571 (30 build), builder step ok, `claude-opus-5-5`, 8 turns, cost $0.26, result `success`. The `Fail now ... credentials are missing` preflight and `Require the factory-bot App` steps passed. So the model credit (parked item of 2026-11-17) is not the blocker now.
+
+**Finding 2 (B): #78 (F71 WI-1) can never succeed as written.** Run 46767148195 (2026-12-01): `publish rejected: work item path '.github/workflows/45-fix-round.yml' is never allowed for the builder`. The work item lists a workflow path. The guard is correct; do not weaken it. Options: split the workflow change into a protected change for Qun (Waiting for Qun), or drop it from the AC.
+
+**Finding 3 (A): #80 (F70 WI-1) failed with `role builder produced no changes to publish`** (run 51776312571, job 160066632759, step "Apply, guard and commit the patch"). The builder ran 8 turns and exited `success` without a diff. Open: did the tester's tests already pass (nothing to build), or did the builder lack an allowed path? Needs the builder transcript; not read this run.
+
+**Finding 4 (A): #76 (F72 WI-1) and #78 carry `factory:builder-failed` since 2026-12-01; dispatch (25) keeps succeeding every ~6 h but has nothing it will pick up.** That is the likely reason nothing built for 3.5 weeks, together with #64, #52 and PRs #56, #59, #62, #65 still open since 2026-11-24/27. The first error line of #76 was not retrieved (no comment on the issue; run id unknown).
+
+**Finding 5 (A): two red verify runs on 2026-12-25**: 51775408948 (`spec/F70`), 51775713057 (`semgrep-repin`). A later `spec/F70` verify (51776100786) is green. `semgrep-repin` (#79) is merged on master; its red run was not examined, so I do not close R-items on it.
+
+**Not verified this run:** R1, R3, R5, R6 (production job waiting 30 days), brief 013 A1/A2, round 4 B1/B2, brief 019, features #70/#71/#72/#68. No R-item is closed.
+
+### Waiting for Qun (new)
+1. Decide for #78: split out `.github/workflows/45-fix-round.yml` as a protected change you make yourself, or remove it from the work item.
+2. After that, remove label `factory:builder-failed` from #76, #78, #80 so dispatch can retry (labels are yours, not mine).
+3. The parked list of 2026-11-17 stays parked.
+
+### Next run (one step each)
+- Read builder transcript of run 51776312571 for #80; get the first error of #76; then audit R6 and the open R-items.
