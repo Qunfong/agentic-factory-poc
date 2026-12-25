@@ -34,6 +34,7 @@ SECRET_NAME = re.compile(r"secrets\.(\w+)")
 SECRET_PRESENCE = re.compile(r"secrets\.\w+\s*!=\s*''")
 PLUGIN_INPUTS = ("plugins", "plugin_marketplaces")
 LOAD_SKILLS = "tools/load_skills.py"
+RUNS_MAVEN = re.compile(r"\bmvn\b|--test-compile\b")
 RULES = []
 
 
@@ -163,6 +164,23 @@ def push_and_pr_only_in_publish(workflows):
             for s in steps(job) if PUSH_OR_PR.search(str(s.get("run", "")))]
 
 
+def holds_no_credential(job):
+    text = repr(job)
+    checkouts_persist = any(uses(s, "actions/checkout@") and (s.get("with") or {}).get("persist-credentials") is not False
+                            for s in steps(job))
+    return (job.get("permissions") == {} and not checkouts_persist
+            and not any(word in text for word in ("secrets.", "github.token", "create-github-app-token")))
+
+
+@rule
+def publish_jobs_that_run_maven_hold_no_credential(workflows):
+    wf = workflows.get(PUBLISH_FILE) or {}
+    return [f"{PUBLISH_FILE}:{job_id}: runs maven on agent code, so it needs permissions: {{}}, no secret, "
+            f"no token and checkout with persist-credentials: false"
+            for _, job_id, job in jobs({PUBLISH_FILE: wf})
+            if any(RUNS_MAVEN.search(str(s.get("run", ""))) for s in steps(job)) and not holds_no_credential(job)]
+
+
 @rule
 def publish_uses_only_the_pinned_app_token(workflows):
     wf = workflows.get(PUBLISH_FILE)
@@ -170,6 +188,8 @@ def publish_uses_only_the_pinned_app_token(workflows):
         return [f"{PUBLISH_FILE} is missing"]
     out = []
     for _, job_id, job in jobs({PUBLISH_FILE: wf}):
+        if holds_no_credential(job):
+            continue
         st = steps(job)
         mint = [i for i, s in enumerate(st) if uses(s, "actions/create-github-app-token@")]
         if len(mint) != 1:

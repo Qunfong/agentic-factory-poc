@@ -311,3 +311,19 @@ jobs:
           [[ "$ISSUE" =~ ^[1-9][0-9]*$ ]] || { echo "::error::issue must be a number without leading zeros"; exit 1; }
           gh label create factory:builder-failed -R "$GITHUB_REPOSITORY" --color B60205 --description "Builder failed; branch holds tests only" --force
           gh issue edit "$ISSUE" -R "$GITHUB_REPOSITORY" --add-label factory:builder-failed
+
+  tester-failed:
+    needs: [prepare, tester, publish-tests]
+    if: ${{ always() && needs.prepare.result == 'success' && needs.tester.result == 'success' && needs.publish-tests.result == 'failure' }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Label the work item factory:tester-failed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ inputs.issue }}
+        run: |
+          [[ "$ISSUE" =~ ^[1-9][0-9]*$ ]] || { echo "::error::issue must be a number without leading zeros"; exit 1; }
+          gh label create factory:tester-failed -R "$GITHUB_REPOSITORY" --color B60205 --description "Tester output rejected before the builder" --force
+          gh issue edit "$ISSUE" -R "$GITHUB_REPOSITORY" --add-label factory:tester-failed

@@ -19,8 +19,48 @@ on:
         value: ${{ jobs.publish.outputs.head_sha }}
 permissions: {}
 jobs:
+  tester-gate:
+    # F72: compiles agent-written tests, so this job holds no secret, no App token and no token scope.
+    # permissions stays empty: callers grant none, and a reusable workflow may not ask for more.
+    if: inputs.merge_pr == '' && inputs.role == 'tester'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: {}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.base_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Take the gate from this workflow's own commit, never from the branch
+        env:
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+        run: |
+          [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::github.workflow_sha is not a commit id: '$WORKFLOW_SHA'"; exit 1; }
+          git cat-file -e "$WORKFLOW_SHA^{commit}" 2>/dev/null || git fetch -q --no-tags origin "$WORKFLOW_SHA"
+          mkdir -p "$RUNNER_TEMP/trusted"
+          git show "$WORKFLOW_SHA:tools/check_tester_output.py" > "$RUNNER_TEMP/trusted/check_tester_output.py"
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: "21"}
+      - uses: actions/download-artifact@v4
+        with:
+          name: patch-tester
+          path: ${{ runner.temp }}/patch
+      - name: Reject a tester patch with no test method or that does not test-compile
+        env:
+          BASE_SHA: ${{ inputs.base_sha }}
+        run: |
+          [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::base sha must be a full commit id"; exit 1; }
+          patch="$RUNNER_TEMP/patch/changes.patch"
+          [ ! -s "$patch" ] || git apply --index --binary "$patch"
+          outside=$(git diff --cached --name-only --no-renames "$BASE_SHA" -- . ':(exclude)app/src/test')
+          [ -z "$outside" ] || { echo "::error::tester gate rejected: patch changes files outside app/src/test"; exit 1; }
+          python3 "$RUNNER_TEMP/trusted/check_tester_output.py" --base "$BASE_SHA" --test-compile
+
   publish:
-    if: inputs.merge_pr == ''
+    needs: tester-gate
+    # !cancelled() matters: without a status function a skipped gate would skip every non-tester role.
+    if: ${{ !cancelled() && inputs.merge_pr == '' && (inputs.role != 'tester' || needs.tester-gate.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions: {}
