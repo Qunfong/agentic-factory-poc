@@ -76,7 +76,7 @@ jobs:
         env:
           SEMGREP_IMAGE: semgrep/semgrep:1.182.1@sha256:451b3d875c00dac7ed5db5293e584a07de11449a409c10b3c2d2652f429630b6
           SEMGREP_RULES_URL: https://semgrep.dev/c/p/java
-          SEMGREP_RULES_SHA256: 7d0e2b65102ae62df716d06ed5cc66d095773416b880aec6771d1b6af70dab0e
+          SEMGREP_RULES_SHA256: e187e2fcec0a22eeb5cebe112ad24e824b65fc12307375cf913be58286a1ba06
         run: |
           install -d "$RUNNER_TEMP/semgrep"
           curl -fsSL -o "$RUNNER_TEMP/semgrep/java.yml" "$SEMGREP_RULES_URL"
@@ -90,7 +90,7 @@ jobs:
         # to resist that - a PR touching .github/** or factory/** already needs the red-floor
         # tier and human review, which is the actual control; this check never claimed to add more.
         env:
-          SEMGREP_RULES_SHA256: 7d0e2b65102ae62df716d06ed5cc66d095773416b880aec6771d1b6af70dab0e
+          SEMGREP_RULES_SHA256: e187e2fcec0a22eeb5cebe112ad24e824b65fc12307375cf913be58286a1ba06
         run: |
           recorded=$(sed -n 's/^sha256: //p' factory/semgrep-p-java.ids)
           [ "$recorded" = "$SEMGREP_RULES_SHA256" ] || {
