@@ -44,6 +44,7 @@ Every merge that used the admin bypass and every self-approved production deploy
 | 2026-12-25 | [PR #79](https://github.com/Qunfong/agentic-factory-poc/pull/79) admin merge | Semgrep digest re-pin, review rule bypassed; same 60 rule IDs, rule bodies accepted blind |
 | 2026-12-25 | [PR #73](https://github.com/Qunfong/agentic-factory-poc/pull/73) admin merge | spec F70 (plan gate) merged by Qun, review rule bypassed: after the branch update Qun was the last pusher |
 | 2026-12-26 | [run 45793906119](https://github.com/Qunfong/agentic-factory-poc/actions/runs/45793906119) production, self-approved | Qun is the only reviewer; deploy step is an `echo` |
+| 2026-12-26 | [PR #62](https://github.com/Qunfong/agentic-factory-poc/pull/62) admin merge | F34 WI-3, review rule bypassed: Qun pushed the test fix and branch update, so was the last pusher. `required` green; `acceptance` red, 20 of 20 ACs without a scenario |
 
 ## Setup log (2026-11-11)
 - **factory-bot App.** Created through the manifest flow.
@@ -583,7 +584,7 @@ Not proven: no live `40 verify` with these changes.
 | Item | Cause | State / next |
 | --- | --- | --- |
 | #64, PR #65 (F60 WI-1) | tester test did not compile: a stand-in `RestController` annotation and a missing `PostMapping` import | fixed on local branch `fix-wi-64`, `mvn verify` 76 tests green; needs push to `wi-64` |
-| #52, PR #62 (F34 WI-3) | older `@WebMvcTest(ReadingController.class)` tests did not import `MeterService` and posted to unregistered meters | Qun approved the test change on 2026-12-26; fixed on local branch `fix-wi-52`, `mvn verify` 76 tests green, assertions unchanged; needs push to `wi-52` |
+| #52, PR #62 (F34 WI-3) | older tests did not import `MeterService` and posted to unregistered meters | merged 2026-12-26 (`78ad84b`), #52 closed; release run 51866410270 waits for production approval |
 | #11, PR #56 (F7 WI-2) | same test cause; also conflicts with master in `MeterService.java`, 16 commits behind; overlaps F34 WI-3 (both reject unregistered meters) | rebuild after PR #62 lands |
 | PR #59 (feedback loop) | `required` green, label `needs-human-review` and `infra-failure` (reviewer timeout) | brief 019, plan step 5 |
 | #76, #78 | builder scope | closed by merging PRs #81 and #82 |
