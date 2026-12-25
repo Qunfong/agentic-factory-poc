@@ -41,6 +41,9 @@ Every merge that used the admin bypass and every self-approved production deploy
 | Date | PR / deploy | Reason |
 | --- | --- | --- |
 | 2026-11-17 | `c8dbee5` direct push to `master`, "Update 40-verify.yml" | Not a PR, not a factory-bot commit: Qun edited `.github/workflows/40-verify.yml` by hand (admin push). This went straight into a red-tier path (`.github/**`) with no PR and no second reviewer, which is only possible because `master` has no branch protection yet — a known, **open** gap (work order at the top of this file: rulesets wait for the fresh-repo snapshot and the public flip, since GitHub rulesets 403 on a private Free repo). This log entry records that the bypass happened and why; it does not close the gap. Claude Code drafted the one-line patch (bump `SEMGREP_RULES_SHA256` after the upstream `p/java` ruleset rotated, breaking PR #29's `static` job) but would not apply it itself: the Edit tool's own oversight check refused a change to a pinned security digest and asked for a human to apply it. Qun applied the exact patch Claude Code proposed. No check's *logic* was loosened, but the re-pin is a **blind accept**: per Q59, the old ruleset was never vendored, so there was nothing to diff the new one against — "looks like a normal Semgrep export" is not proof of what changed. |
+| 2026-12-25 | [PR #79](https://github.com/Qunfong/agentic-factory-poc/pull/79) admin merge | Semgrep digest re-pin, review rule bypassed; same 60 rule IDs, rule bodies accepted blind |
+| 2026-12-25 | [PR #73](https://github.com/Qunfong/agentic-factory-poc/pull/73) admin merge | spec F70 (plan gate) merged by Qun, review rule bypassed: after the branch update Qun was the last pusher |
+| 2026-12-26 | [run 45793906119](https://github.com/Qunfong/agentic-factory-poc/actions/runs/45793906119) production, self-approved | Qun is the only reviewer; deploy step is an `echo` |
 
 ## Setup log (2026-11-11)
 - **factory-bot App.** Created through the manifest flow.
@@ -558,3 +561,19 @@ No defect. [Run 45793906119](https://github.com/Qunfong/agentic-factory-poc/acti
 - Both deploy steps in `60-release.yml` are `echo` placeholders, so approving deploys nothing. R6 stays open until there is a deploy target (Qun's decision).
 - ADR-0017 and the `60-release.yml` header still say reviewers cannot be configured; that is outdated since the repo is public. R4 trigger "environment reviewers become configurable" has fired.
 - Proposal, not built: a `concurrency` group on the `production` job so a newer release replaces an older waiting one. It must not cancel a running deploy once a real deploy step exists.
+
+## Catch-up plan step 3: open audit points (Claude Code, 2026-12-26)
+Fixes are on branch `audit-step-3`, not pushed. State: review.
+
+| Point | State | Evidence |
+| --- | --- | --- |
+| R1 | closable | `rules/branches/master` lists `pull_request`, `required_status_checks`, `non_fast_forward`, `deletion`, `required_linear_history`, so the direct push of `c8dbee5` cannot recur. The old ruleset diff stays impossible (Q59). |
+| R3 | open | 6 actions still referenced by tag. Do after PRs #81-#85 merge: they add `@v4` references that a pin rule would turn red. |
+| R4 | open | ADR-0017 "revisit" condition has fired (repo is public). |
+| R5 | fixed on branch | 4 new tests; rule applied to master history: 20 bot commits, all with `Factory-Run`. |
+| R6 | open | Production ran green after approval (run 45793906119), deploy steps are still `echo`. |
+| brief 013 A1, A2 | already closed | runs 44155222774 and 44161429032 (ANSWERS). |
+| round 4 B1 | fixed on branch | spec/F70 with an app file in the change list is rejected. |
+| round 4 B2 | fixed on branch | new policy rule failed on the old `40-verify.yml`, passes now. |
+
+Not proven: no live `40 verify` with these changes.
