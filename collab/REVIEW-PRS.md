@@ -1,0 +1,51 @@
+# Review guide: open factory PRs (Claude Code, 2026-12-26)
+
+Merge order: **#81, #84, #82, #85, #86**. Squash-merging them in this order was simulated locally: no conflicts. Stacked together: 356 tool tests OK (9 skipped), 32 policy rules, 0 violations. Not run live.
+
+Each merge puts the others behind `master`: `update-branch`, wait for `required`, merge. #82 is independent; #84 must follow #81; #86 goes last because its policy rule then also covers what the others add.
+
+## #81 (F72 WI-1): do not merge yet
+
+**Blocker, proven:** the completion check asks the tester to fix a rejected test file, but `write_file` refuses to overwrite any existing file, including one the tester wrote in the same run. A file without a test method or with a compile error can never be repaired, so the retry loop ends in `tests-incomplete`. Fix: allow overwriting files written in this run, with a test through `run`. None of the AI reviewers raised this.
+
+Real but minor:
+- A `"@Test"` inside a string literal counts as a test method (`strip_comments` keeps strings, `publish.py` in #85 removes them).
+- A missing or failing `mvn` is reported as a model finding instead of infra-failure.
+
+Not real: path traversal (`unsafe()` rejects `..`), failed writes counted (the path is added only after a successful write), unscrubbed environment (`run_mvn` scrubs it), symlink reported as methodless (intended, fail closed).
+
+## #84 (F72 WI-2): after #81
+
+Check by hand:
+- **Needs your explicit yes:** `publish_uses_only_the_pinned_app_token` now exempts jobs that `holds_no_credential` accepts. Confirm that `permissions: {}`, no `secrets.`, no `github.token` and no persisted checkout is enough. It does not look at a workflow-level `env:`.
+- `tester-gate` runs `mvn test-compile` on agent code: it must stay `permissions: {}`.
+- `publish` uses `!cancelled()`: confirm a failed gate blocks the tester publish and a skipped gate does not block builder or spec writer.
+
+Minor: `factory:tester-failed` is also set when `publish-tests` fails for infrastructure reasons.
+
+## #82 (F71 WI-1): independent
+
+Check by hand:
+- Every failure of `classify` leads to `dispatch`, the old behaviour. `next-round` deliberately does not require `classify` to succeed.
+- Only `escalate` stops a round. It requires `static` and `scope` green and only pre-existing, undeclared test files failing.
+
+The three AI "blockers" do not hold: an oversized log fails `classify` and then dispatches; `next-round` has `issues: write`; the download is capped by `curl --max-filesize` before the file is read.
+
+Not proven: no live run of this workflow.
+
+## #85 (F70): the riskiest one
+
+Check by hand:
+- A `Paths:` line now lets the tester **edit existing tests**. From now on review `work-items.json` in every spec PR for test paths.
+- The count check only counts test annotations. A tester can keep the count and gut the assertions; your diff review is the only control.
+- Guard only: `tester_loop` still refuses to overwrite, so the feature does not work end to end yet (same function as the #81 blocker).
+
+## #86 (audit R5, B1, B2): last
+
+No AI review comment on it. Check by hand:
+- The B1 check runs from the PR head, so a PR can disable it; review of `.github/**` and `tools/**` is the control.
+- `FACTORY_BOT` pattern in `check_run_records.py` matches your bot's noreply address.
+
+## AI review coverage
+
+On #81, #82, #84 and #85 the third reviewer (`openai/grok-4.7`) timed out after 969 s, so only two model families looked. Worth fixing before relying on the review.
