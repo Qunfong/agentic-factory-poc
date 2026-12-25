@@ -512,3 +512,15 @@ Continuing the verification above - results per feature, `required` status as of
 - **F36 (CSV export, "different format", [#45](https://github.com/Qunfong/agentic-factory-poc/pull/45))**: green, after two fixes. (1) Round-1's builder correctly produced no changes - the test's own JSON literal for an embedded-quote case had unescaped inner quotes (`"say "hi""`, invalid JSON), so the server's 400 was correct and there was nothing in app code to fix. (2) Fixing that let a second bug surface: the same test class reused the generic meterId `"m1"`, already used by an older, unrelated test class (`ReadingControllerTest`); once the JSON bug stopped aborting the class early, its `m1` reading leaked across Spring's cached `@WebMvcTest` context and broke that older test's assertion. Renamed to `m-f36-1`/`m-f36-2`. Both fixes pushed directly to `wi-44`, same reasoning as the F33 fix: a tester-authored test-fixture mistake, not an app bug, not another agent round.
 - **F7 WI-2 ([#56](https://github.com/Qunfong/agentic-factory-poc/pull/56))**: round 0 failed with `APPLICATION FAILED TO START` in `ReadingControllerTest`'s context - not yet diagnosed; leaving this one to the automatic fix-round rather than a fourth manual patch this session, to avoid becoming the thing doing all the agents' work by hand.
 - **Pattern worth naming**: three of three genuinely-investigated `build-test` failures this round were test-authoring mistakes (invalid JSON escaping, hour overflow, meterId collision), not application bugs - the tester agent's weak spot so far is literal test-fixture correctness, not test intent. Each was fixed with a direct, attributed commit to the work item's own branch (not a builder round), same pattern as the F7 WI-1 stub-collision fix on 2026-11-19 - worth a prompt/skill update for the tester role if this keeps recurring.
+
+## Catch-up step 1: failed runs of #76 and #78 (Claude Code, 2026-12-25)
+Neither run failed on a key or a limit. Both passed tester and builder and failed in `publish-code / publish`, step "Apply, guard and commit the patch".
+
+| Work item | Run | First error line |
+| --- | --- | --- |
+| #76 (F72 WI-1) | [46767148195](https://github.com/Qunfong/agentic-factory-poc/actions/runs/46767148195) | `publish rejected: role builder produced no changes to publish` |
+| #78 (F71 WI-1) | [46767700404](https://github.com/Qunfong/agentic-factory-poc/actions/runs/46767700404) | `publish rejected: work item path '.github/workflows/45-fix-round.yml' is never allowed for the builder` |
+
+- #78: the guard works as designed (`DENIED_PREFIXES` in `tools/publish.py`). The spec gives the factory builder a path it may never write.
+- #76: the builder had Edit/Write on the declared `tools/**` paths, had 0 permission denials and ended after 5 turns without a patch. Likely cause (inferred, the run log has no final message): `factory/prompts/builder.md` says "Edit only app/src/main".
+- No guard, prompt or workflow changed.
