@@ -6,7 +6,7 @@
 # This stops an honest re-pin from going stale; it is not tamper-resistant against a PR that
 # edits this file and the workflow's pinned digest together (Q62 (a)) - that is the job of the
 # red floor on .github/** and factory/** plus human review, same as for every other change here.
-sha256: 7d0e2b65102ae62df716d06ed5cc66d095773416b880aec6771d1b6af70dab0e
+sha256: e187e2fcec0a22eeb5cebe112ad24e824b65fc12307375cf913be58286a1ba06
 java.aws-lambda.security.tainted-sqli.tainted-sqli
 java.aws-lambda.security.tainted-sql-string.tainted-sql-string
 java.java-jwt.security.audit.jwt-decode-without-verify.java-jwt-decode-without-verify
