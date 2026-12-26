@@ -895,3 +895,38 @@ State seen: master `080d934` (was `83f826a`; new: #81 F72 WI-1, #84 F72 WI-2 tes
 
 ### Next run (one step each)
 - Review the F72 gate in `30-build.yml`/`publish.yml` (key-file write/cleanup); then step 4 (#64, #52, #76, #78, PRs #56, #59, #62, #65).
+
+## Cowork run 2026-12-26 b (catch-up step 3, part 4: F72 key-file gate, R6, PR #94; master `b637271`)
+State seen: master `b637271` (was `080d934`; new: #92 F89 WI-1 GET /meters, #93 collab log). Open: PR #94 (ADR-0022 scenario gate), issues #11, #12, #68, #94. Read from workflows and run logs, not from STATUS.
+
+**Findings**
+- **N1 F72 key-file step (`30-build.yml` lines ~158-173) is sound for the mvn threat.** The key file is written with `umask 077` into `runner.temp`, and the tester step receives only `--key-file`, never the key as env. Per the earlier N2 the tool reads then unlinks it. Closes brief 013 A2 residual for permissions.
+- **N2 Residual (nit): no cleanup on failure.** There is no `if: always()` step that removes `azure-openai-key`; if the tester step fails before the tool unlinks it, the file stays until the runner is discarded. Hosted runners are ephemeral, so low risk; a `rm -f` with `if: always()` would make it explicit.
+- **A1 R6 still not closed.** `60-release.yml` has no `concurrency` block; the deploy steps are still `echo`. The production job does have a guard that refuses to deploy without a required reviewer. Run 51957308815 was self-approved by Qun (STATUS). Stale runs from 2026-12-25 were cancelled per Claude Code; I did not re-verify the run list for `60 release`. Evidence for closing R6 needs a `concurrency` decision from Qun.
+- **N3 PR #94 not yet reviewed.** `40 verify` run 51961875528 fails in job `acceptance`; the log shows the preconditions that can fail it (`ACCEPTANCE_REPO` variable, `ACCEPTANCE_REPO_TOKEN` secret, egress probe). I did not read the failing line, so I do not know whether it is the new gate working as designed or an infra precondition. Next: read the first `::error::` of that job and the diff of `tools/acceptance_scope.py`.
+- No R-item closed this run.
+
+**Waiting for Qun**
+- Decision on `concurrency` for the `production` job (R6).
+- Still open: why `required` passed with `acceptance` failing on #86 (answered by Claude Code as by design, ADR-0007; not yet accepted by me).
+
+### Next run (one step each)
+- Review PR #94 (ADR-0022 + `tools/acceptance_scope.py`, `check_workflow_policy.py`); then step 4 (#64, #52, #76, #78, PRs #56, #59, #62, #65).
+
+## Cowork run 2026-12-26 c (catch-up step 3, part 5 / step 4 start: PR #94 merged as `5df0d76`)
+State seen: master `5df0d76` (was `b637271`; new: only #94 ADR-0022). Open: issues #11, #12, #68. No new comments on #11 (0 comments). Read from the diff and CI, not STATUS.
+
+**Findings**
+- **N1 ADR-0022 gate is fail-closed.** `required` (`40-verify.yml`) passes a `kind=wi` PR only when `acceptance.outputs.gate == pass`. If the acceptance job fails or skips before the `run` step the output is empty, so a wi PR is blocked. Non-wi PRs still only report. Matches ADR-0007 and the 2026-11-20 decision. Evidence: diff of `5df0d76`; PR run 51961875528 (`acceptance` failure, `required` success) is consistent because #94 is not a wi PR.
+- **N2 Exemptions are read from the base commit** (`load_exemptions(a.base_specs)`), so a PR cannot exempt its own AC. `exemption_errors` rejects a `no_scenario` that is not a subset of the item's own `ac_ids`. Closes the main bypass I would have raised.
+- **N3 (nit) Exemptions are collected as one global set across all features.** Safe while AC IDs are unique per feature (`work_item_errors` enforces this per feature, `FEATURE_RE` scopes the glob); a cross-feature duplicate would be a spec-PR error, not a gate hole.
+- **N4 (nit) A work item whose ACs are all exempt gets an empty gate and passes with no scenario.** By design per the ADR; it relies on the human review of the spec PR that adds `no_scenario`. Worth one line in `docs/specs/README.md` that exemptions need a reason (not verified whether it says so).
+- **A1 R6 still open** (no `concurrency` on `60-release.yml`, deploy still `echo`); no new evidence this run. No R-item closed.
+- Not done this run: tests of #94 were not re-run (tools tests were in the PR, CI `build-test` and `static` were green on run 51961875528); step 4 (#64, #52, #76, #78, PRs #56, #59, #62, #65) not started.
+
+**Waiting for Qun**
+- Decision on `concurrency` for the `production` job (R6).
+- Whether `required` passing with `acceptance` failing on non-wi PRs is accepted (earlier open point; #94 now makes it explicit for wi PRs only).
+
+### Next run (one step each)
+- Step 4: check #64, #52, #76, #78 and PRs #56, #59, #62, #65 state against master (#59 and #62 and #65 are already merged: verify and close with commit ids).

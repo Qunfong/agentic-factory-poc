@@ -6,3 +6,4 @@ run-record.json
 /.claude/skills/
 
 acceptance-repo-example/target/
+bench-review.json

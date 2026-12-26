@@ -33,7 +33,7 @@ class PreflightTest(unittest.TestCase):
         env = dict(ALL, AZURE_AI_V1_ENDPOINT="")
         code, out = run(["--role", "review"], env)
         self.assertEqual(code, 0)
-        self.assertIn("without AZURE_AI_V1_ENDPOINT: the Grok and DeepSeek reviewers are off", out)
+        self.assertIn("without AZURE_AI_V1_ENDPOINT: the reviewers on that endpoint are off", out)
         self.assertIn("needs-human-review", out)
 
     def test_review_needs_only_the_azure_key_and_endpoints(self):

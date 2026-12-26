@@ -3,7 +3,7 @@ import pathlib, sys, unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import review  # noqa: E402
 
-FAMS = ("openai", "xai", "deepseek")
+FAMS = ("openai", "moonshot", "deepseek")
 PLAN = review.Plan(FAMS, (), False)
 
 

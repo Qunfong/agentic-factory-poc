@@ -18,3 +18,5 @@ For an AC that cannot be tested over HTTP, add it to that item in `work-items.js
 ```json
 {"id": "WI-1", "ac_ids": ["AC-F35-1", "AC-F35-2"], "no_scenario": ["AC-F35-1"]}
 ```
+
+Say in the spec why an exempted AC cannot be tested; the reviewer of the spec PR is the only check on it.

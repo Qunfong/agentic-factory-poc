@@ -26,5 +26,6 @@ Factory decisions (0002 and up) are written by the Cowork design session from `c
 | 0020 | [The builder's path guard follows its own work item's `paths`, not a fixed `app/src/main/**`](0020-builder-guard-follows-work-item-paths.md) | Accepted | `tools/publish.py`, `publish.yml` |
 | 0021 | [A solo maintainer uses the review bypass only through `tools/solo_merge.py`, and every use is recorded and checked](0021-solo-maintainer-merge-exception.md) | Proposed | `tools/solo_merge.py`, 60-release |
 | 0022 | [A work-item PR needs a passing hidden scenario for each of its own ACs](0022-scenario-gate-for-new-work.md) | Proposed | 40-verify, 45-fix-round, `tools/acceptance_*.py` |
+| 0023 | [A reviewer swap edits only `factory/models.yaml`, and no reviewer may hang the review](0023-reviewer-swaps-and-review-deadline.md) | Proposed | `tools/review.py`, 50-review, `factory/models.yaml` |
 
 Proposed ADRs from the spec writer arrive as `proposed-*.md` in a spec PR; the tech lead accepts them at the plan gate.

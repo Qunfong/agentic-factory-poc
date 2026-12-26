@@ -16,7 +16,7 @@ ROLES = {
     "builder": (("CLAUDE_CODE_OAUTH_TOKEN",), (), ""),
     "tester": (AZURE, (), ""),
     "review": (AZURE, ("AZURE_AI_V1_ENDPOINT",),
-               "the Grok and DeepSeek reviewers are off; amber and red PRs get needs-human-review"),
+               "the reviewers on that endpoint are off; amber and red PRs get needs-human-review"),
 }
 
 

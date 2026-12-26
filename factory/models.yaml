@@ -14,14 +14,13 @@ families:
     secret: AZURE_OPENAI_API_KEY
     api_base_env: AZURE_OPENAI_ENDPOINT
     api_version: "2024-10-21"
-  xai:
-    # Azure deployment `grok-4.7` (grok-4.7 version 1, upgrade option NoAutoUpgrade) on the same resource,
-    # called through its OpenAI-compatible v1 endpoint with the same resource key (brief 018).
-    model: openai/grok-4.7
+  moonshot:
+    # Azure deployment `Kimi-K3.1-Pro` on the same resource, v1 endpoint, same key (ADR-0023). Catalog lists it as
+    # Preview (Qun's choice). 2026-12-26 on PR #94's diff: 61 s, 11305 reasoning tokens.
+    model: openai/Kimi-K3.1-Pro
     secret: AZURE_OPENAI_API_KEY
     api_base_env: AZURE_AI_V1_ENDPOINT
-    # One review of PR #29's 28 KB diff took 239 s (8140 tokens in, 489 out): past the default 180.
-    timeout_s: 480
+    timeout_s: 240
   deepseek:
     # Azure deployment `DeepSeek-V4.1-Flash-1017` (version 2026-10-17, GlobalStandard, capacity 20 = 20 requests
     # and 20k tokens per minute, upgrade option NoAutoUpgrade) on the same resource, v1 endpoint, same key (brief 020).
@@ -46,8 +45,8 @@ review:
   green:
     reviewers: []                 # docs and comments only: no AI review
   amber:
-    reviewers: [openai, xai, deepseek]
+    reviewers: [openai, moonshot, deepseek]
   red:
-    reviewers: [openai, xai, deepseek]
+    reviewers: [openai, moonshot, deepseek]
     human_review: true            # kept from Q22 until Qun decides after brief 015: red always gets needs-human-review
   merge_model: openai             # may only group duplicates; never drops a finding or adds a vote

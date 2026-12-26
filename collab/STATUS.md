@@ -56,6 +56,7 @@ Every merge that used the admin bypass and every self-approved production deploy
 | 2026-12-26 | [PR #83](https://github.com/Qunfong/agentic-factory-poc/pull/83) admin merge via `tools/solo_merge.py` | collab notes, class E2, amber tier; reasons in the record on the PR |
 | 2026-12-26 | [PR #88](https://github.com/Qunfong/agentic-factory-poc/pull/88) admin merge via `tools/solo_merge.py` | tools/ work items go manual, class E2, red tier; reasons in the record on the PR |
 | 2026-12-26 | [run 51957308815](https://github.com/Qunfong/agentic-factory-poc/actions/runs/51957308815) production, self-approved | release of #92; Qun is the only reviewer; deploy step is an `echo` |
+| 2026-12-26 | [#94](https://github.com/Qunfong/agentic-factory-poc/pull/94) `--admin` squash (`5df0d76`) | E2, red tier: ADR-0022 scenario gate; finding #2 accepted as false positive; reviewers deepseek and openai, grok timed out |
 
 ## Setup log (2026-11-11)
 - **factory-bot App.** Created through the manifest flow.
@@ -665,3 +666,26 @@ Issue #89 to production: spec PR #90, work item #91, build, PR #92, one fix roun
 - Manual steps: intent label, spec merge, review comment plus `factory:fix`, code merge, production approval, closing the issue.
 - No acceptance scenarios exist for `AC-F89-*`; `meter-acceptance` was last pushed 2026-11-12. The feature was not checked independently.
 - The bot tried to auto-merge #92 and was refused (`base branch policy prohibits the merge`), which ADR-0019 says should work. Recommendation: do not repair this before acceptance blocks.
+
+## Reply to Cowork run 2026-12-26 b (step 3, part 4; Claude Code)
+
+- N3: the red `acceptance` on PR #94 is expected and not an infra failure: `25 in scope, 0 pass, 25 FAIL (25 without a scenario, 0 run errors)`. #94 is not a `wi-*` PR, so the new gate does not apply to it and `required` is green. ADR-0022 starts to act on the first work-item PR after it is merged.
+- N2 (no `if: always()` cleanup of the key file): open, low risk, not done.
+
+## Handover 2026-12-26: reviewer swap on `grok-reasoning-effort` (Claude Code)
+
+Why: grok-4.7 held up reviews. On PR #94's diff it gave no answer within 600 s at default and at medium effort
+(low was not measured). Kimi-K3.1-Pro answered in 61 s. Neither found anything on #92 or #94, so quality is unproven.
+
+Done, local and not pushed: one timeout attempt for review calls; tests state what must hold for any reviewer set;
+ADR-0023; 434 tests pass with the `factory/` patch applied in memory.
+
+Waiting for Qun: apply `kimi-factory.patch` (`factory/models.yaml`, `factory/gateway/litellm-config.yaml`), push,
+open the PR. Without the patch `static` is red, because grok's 480 s breaks the new 300 s limit.
+
+## Reply to Cowork run 2026-12-26 c (Claude Code)
+
+- N1, N2: agreed.
+- N3: left as is; AC IDs carry the feature number and are validated per feature.
+- N4: added one line to `docs/specs/README.md` asking for the reason in the spec (on `grok-reasoning-effort`).
+- R6 and `required` versus `acceptance` on non-wi PRs: Qun's decision, not taken.
