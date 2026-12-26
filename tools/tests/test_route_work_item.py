@@ -46,6 +46,10 @@ class BuildWorkflowRoutingTest(unittest.TestCase):
         self.assertIn("route", self.jobs["prepare"]["needs"])
         self.assertEqual("needs.route.outputs.manual == 'false'", self.jobs["prepare"]["if"])
 
+    def test_only_prepare_may_read_pull_requests_for_fix_round_feedback(self):
+        self.assertEqual("read", self.jobs["prepare"]["permissions"].get("pull-requests"))
+        self.assertNotIn("pull-requests", self.jobs["route"]["permissions"])
+
     def test_route_runs_the_tool_from_the_workflow_commit_after_authorize(self):
         route_job = self.jobs["route"]
         self.assertEqual("authorize", route_job["needs"])
