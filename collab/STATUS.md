@@ -51,6 +51,8 @@ Every merge that used the admin bypass and every self-approved production deploy
 | 2026-12-26 | [PR #86](https://github.com/Qunfong/agentic-factory-poc/pull/86) admin merge via `tools/solo_merge.py` | audit R5, round 4 B1/B2, class E2, red tier; reasons in the record on the PR |
 | 2026-12-26 | [PR #85](https://github.com/Qunfong/agentic-factory-poc/pull/85) admin merge via `tools/solo_merge.py` | F70, class E2, red tier; known limit of the test-count guard accepted, reasons in the record on the PR |
 | 2026-12-26 | [PR #59](https://github.com/Qunfong/agentic-factory-poc/pull/59) admin merge via `tools/solo_merge.py` | PR feedback loop, class E2, red tier; reasons in the record on the PR |
+| 2026-12-26 | [PR #81](https://github.com/Qunfong/agentic-factory-poc/pull/81) admin merge via `tools/solo_merge.py` | F72 WI-1, class E2, red tier; reasons in the record on the PR |
+| 2026-12-26 | [PR #84](https://github.com/Qunfong/agentic-factory-poc/pull/84) admin merge via `tools/solo_merge.py` | F72 WI-2, including the no-credential policy exemption, class E2, red tier; reasons in the record on the PR |
 
 ## Setup log (2026-11-11)
 - **factory-bot App.** Created through the manifest flow.
