@@ -14,11 +14,15 @@ Any error exits 1, so an unreadable input never turns into an empty scope.
 """
 import argparse, dataclasses, json, pathlib, re, sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from check_paths import compile_glob  # noqa: E402
+
 AC_RE = re.compile(r"AC-F([1-9][0-9]*)-([1-9][0-9]*)")
 AC_TOKEN = re.compile(r"\bAC-[A-Za-z0-9-]*[A-Za-z0-9]")
 FEATURE_RE = re.compile(r"F([1-9][0-9]*)")
 WI_BRANCH = re.compile(r"wi-([1-9][0-9]*)")
 SPEC_BRANCH = re.compile(r"spec/(F[1-9][0-9]*)")
+SPEC_PR_GLOBS = ("docs/specs/{feature}/**", "docs/adr/proposed-*.md")
 ISSUE_TITLE = re.compile(r"(F[1-9][0-9]*) ([^\s:]+): ")
 
 
@@ -157,6 +161,11 @@ def scope(target, work_items, titles, merged):
     return sorted(acs)
 
 
+def outside_spec_paths(feature, changed):
+    globs = [compile_glob(pattern.format(feature=feature)) for pattern in SPEC_PR_GLOBS]
+    return sorted({p for p in changed if not any(g.matches(p) for g in globs)})
+
+
 def main(argv=None):
     p = argparse.ArgumentParser()
     p.add_argument("--branch", required=True, help="the PR's head branch")
@@ -164,6 +173,7 @@ def main(argv=None):
     p.add_argument("--head-specs", required=True)
     p.add_argument("--issues", required=True)
     p.add_argument("--merged", required=True)
+    p.add_argument("--changed", help="file listing the PR's changed paths, one per line")
     a = p.parse_args(argv)
     try:
         target = parse_branch(a.branch)
@@ -173,6 +183,10 @@ def main(argv=None):
             errors = spec_errors(target.feature, items, (folder / "spec.md").read_text(encoding="utf-8"))
             if errors:
                 raise ScopeError("\n".join(errors))
+            if a.changed:
+                outside = outside_spec_paths(target.feature, pathlib.Path(a.changed).read_text(encoding="utf-8").splitlines())
+                if outside:
+                    raise ScopeError(f"a spec PR may not change {', '.join(outside[:10])}")
         titles = {i["number"]: i["title"] for i in json.loads(pathlib.Path(a.issues).read_text(encoding="utf-8"))}
         merged = merged_issues(json.loads(pathlib.Path(a.merged).read_text(encoding="utf-8")))
         acs = scope(target, load_work_items(a.base_specs), titles, merged)
