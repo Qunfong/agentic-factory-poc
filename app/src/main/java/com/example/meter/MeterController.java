@@ -3,6 +3,7 @@ package com.example.meter;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
@@ -25,6 +26,13 @@ public class MeterController {
     public MeterResponse register(@Valid @RequestBody RegisterMeterRequest request) {
         Meter meter = service.register(request.id(), request.type());
         return new MeterResponse(meter.id(), meter.type(), meter.unit());
+    }
+
+    @GetMapping
+    public List<MeterResponse> list() {
+        return service.findAll().stream()
+                .map(meter -> new MeterResponse(meter.id(), meter.type(), meter.unit()))
+                .toList();
     }
 
     @GetMapping("/{id}")
