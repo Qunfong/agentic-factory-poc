@@ -36,8 +36,38 @@ jobs:
           AZURE_OPENAI_ENDPOINT: ${{ vars.AZURE_OPENAI_ENDPOINT }}
         run: python3 tools/check_secrets_env.py --role builder --role tester
 
-  prepare:
+  route:
     needs: authorize
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    outputs:
+      manual: ${{ steps.route.outputs.manual }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - id: route
+        name: A work item that declares tools/ paths is manual; no agent is started for it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ inputs.issue }}
+        run: |
+          [[ "$ISSUE" =~ ^[1-9][0-9]*$ ]] || { echo "::error::issue must be a number without leading zeros"; exit 1; }
+          body=$(gh issue view "$ISSUE" -R "$GITHUB_REPOSITORY" --json body -q .body)
+          manual=$(printf '%s' "$body" | python3 tools/route_work_item.py)
+          echo "manual=$manual" >> "$GITHUB_OUTPUT"
+          [ "$manual" = true ] || exit 0
+          echo "::notice::work item #$ISSUE is manual: it declares tools/ paths, so no agent runs"
+          gh label create factory:manual -R "$GITHUB_REPOSITORY" --color 5319E7 --description "Built by a person; no agent runs" --force
+          gh issue edit "$ISSUE" -R "$GITHUB_REPOSITORY" --add-label factory:manual
+          gh issue comment "$ISSUE" -R "$GITHUB_REPOSITORY" --body "This work item declares tools/ paths, so it is manual and no agent was started. Build it on branch wi-$ISSUE: items that depend on it unblock only when a pull request from that branch merges."
+
+  prepare:
+    needs: [authorize, route]
+    if: needs.route.outputs.manual == 'false'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -270,6 +300,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.publish-tests.outputs.head_sha || needs.prepare.outputs.base_sha }}
+      - uses: actions/download-artifact@v4
+        if: needs.builder.result == 'success'
+        with: {name: patch-builder, path: "${{ runner.temp }}/patch"}
       - name: Run record (tool from this workflow's own commit)
         env:
           WORKFLOW_SHA: ${{ github.workflow_sha }}
@@ -280,7 +313,7 @@ jobs:
           [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::github.workflow_sha is not a commit id: '$WORKFLOW_SHA'"; exit 1; }
           git cat-file -e "$WORKFLOW_SHA^{commit}" 2>/dev/null || git fetch -q --no-tags --depth 1 origin "$WORKFLOW_SHA"
           git show "$WORKFLOW_SHA:tools/run_record.py" > "$RUNNER_TEMP/run_record.py"
-          python3 "$RUNNER_TEMP/run_record.py" --role builder --issue "$ISSUE" --model anthropic/claude-opus-5-5 --round "$ROUND" --status "$AGENT_STATUS"
+          python3 "$RUNNER_TEMP/run_record.py" --role builder --issue "$ISSUE" --model anthropic/claude-opus-5-5 --round "$ROUND" --status "$AGENT_STATUS" --patch "$RUNNER_TEMP/patch/changes.patch"
       - uses: actions/upload-artifact@v4
         with:
           name: run-record-build-${{ github.run_id }}

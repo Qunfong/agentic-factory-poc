@@ -4,7 +4,7 @@ The patch is the only thing an agent job hands over. Everything else (branch, gu
 commit message, PR title, body and labels) comes from ROLES and the caller's trusted inputs.
 Run with the working tree checked out at --base-sha. Pushing and the PR stay in publish.yml.
 """
-import argparse, dataclasses, os, pathlib, re, subprocess, sys
+import argparse, dataclasses, fnmatch, os, pathlib, re, subprocess, sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from check_paths import GLOB_CHARS, unsafe  # noqa: E402
@@ -24,6 +24,7 @@ TEST_ANNOTATION_RE = re.compile(
 # spec writer may never touch either) - the deny-list check_paths.py itself has no notion of.
 DENIED_PREFIXES = (".github/", "factory/", ".claude/")
 DENIED_EXACT = ("AGENTS.md", "CLAUDE.md")
+DENIED_ROOT = "tools"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -86,6 +87,11 @@ class Rejected(Exception):
     pass
 
 
+def reaches_denied_root(path):
+    first = path.strip("`").removeprefix("./").split("/")[0].casefold()
+    return fnmatch.fnmatchcase(DENIED_ROOT, first)
+
+
 def builder_allowed_paths(paths):
     """A builder work item's own declared `paths` (from work-items.json, via the issue body),
     minus the tester's app/src/test/** files - never one path guard's problem to assign to the
@@ -99,7 +105,7 @@ def builder_allowed_paths(paths):
     if not allowed:
         return None
     for p in allowed:
-        if p in DENIED_EXACT or any(p.startswith(pre) for pre in DENIED_PREFIXES):
+        if p in DENIED_EXACT or any(p.startswith(pre) for pre in DENIED_PREFIXES) or reaches_denied_root(p):
             raise Rejected(f"work item path {p!r} is never allowed for the builder")
     return allowed
 
