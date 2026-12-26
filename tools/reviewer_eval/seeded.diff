@@ -1,0 +1,67 @@
+diff --git a/app/src/main/java/com/example/meter/ReadingSummaryService.java b/app/src/main/java/com/example/meter/ReadingSummaryService.java
+new file mode 100644
+--- /dev/null
++++ b/app/src/main/java/com/example/meter/ReadingSummaryService.java
+@@ -0,0 +1,62 @@
++package com.example.meter;
++
++import java.time.Instant;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.concurrent.ConcurrentHashMap;
++import java.util.concurrent.ConcurrentMap;
++import org.springframework.stereotype.Service;
++
++@Service
++public class ReadingSummaryService {
++
++    public record Sample(String meterId, Instant takenAt, long value) {}
++
++    private final ConcurrentMap<String, List<Sample>> samples = new ConcurrentHashMap<>();
++    private final ConcurrentMap<String, String> labels = new ConcurrentHashMap<>();
++
++    public void add(Sample sample) {
++        samples.computeIfAbsent(sample.meterId(), id -> new ArrayList<>()).add(sample);
++    }
++
++    public void registerLabel(String meterId, String label) {
++        if (labels.containsKey(meterId)) {
++            throw new IllegalStateException("meter " + meterId + " already has a label");
++        }
++        labels.put(meterId, label);
++    }
++
++    public String labelOf(String meterId) {
++        return labels.getOrDefault(meterId, meterId);
++    }
++
++    public double average(String meterId) {
++        List<Sample> all = all(meterId);
++        long total = all.stream().mapToLong(Sample::value).sum();
++        return total / all.size();
++    }
++
++    public int count(String meterId) {
++        return all(meterId).size();
++    }
++
++    public List<Sample> page(String meterId, int page, int size) {
++        List<Sample> all = all(meterId);
++        int from = page * size;
++        return List.copyOf(all.subList(from, from + size));
++    }
++
++    public List<String> meterIds() {
++        return samples.keySet().stream().sorted().toList();
++    }
++
++    public List<Sample> betweenInclusive(String meterId, Instant from, Instant to) {
++        return all(meterId).stream()
++                .filter(sample -> sample.takenAt().isAfter(from) && sample.takenAt().isBefore(to))
++                .toList();
++    }
++
++    private List<Sample> all(String meterId) {
++        return samples.getOrDefault(meterId, List.of());
++    }
++}
