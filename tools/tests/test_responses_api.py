@@ -110,6 +110,13 @@ class HttpErrorTest(unittest.TestCase):
         self.assertTrue(review.named(self.raised_by(urllib.error.URLError(TimeoutError())), review.TIMEOUT_ERRORS))
         self.assertTrue(review.is_transient(self.raised_by(urllib.error.URLError("unreachable"))))
 
+    def test_an_endpoint_pasted_with_its_api_path_still_works(self):
+        for pasted in ("https://x/openai/v1/responses", "https://x/openai/v1/chat/completions/",
+                       "https://x/openai/v1/"):
+            with unittest.mock.patch("urllib.request.urlopen", return_value=io.BytesIO(b"{}")) as opened:
+                responses_api.sender(pasted, "responses", "k")({}, 5)
+            self.assertEqual(opened.call_args.args[0].full_url, "https://x/openai/v1/responses", pasted)
+
     def test_the_key_is_never_sent_in_clear(self):
         with self.assertRaises(ValueError):
             responses_api.sender("http://x/openai/v1", "responses", "k")

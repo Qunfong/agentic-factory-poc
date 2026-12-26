@@ -32,7 +32,8 @@ def tools_api(family):
 def sender(endpoint, path, key):
     if not endpoint.startswith("https://"):
         raise ValueError("the endpoint must be an https URL; the key is never sent in clear")
-    url = f"{endpoint.rstrip('/')}/{path}"
+    base = endpoint.rstrip("/").removesuffix("/chat/completions").removesuffix("/responses")
+    url = f"{base}/{path}"
 
     def send(body, timeout):
         request = urllib.request.Request(url, data=json.dumps(body).encode(),
