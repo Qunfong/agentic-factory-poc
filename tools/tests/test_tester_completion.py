@@ -59,6 +59,37 @@ class CompletionLoopTest(unittest.TestCase):
         with self.assertRaises(tester_loop.InfraFailure):
             self.run_loop(lambda root, written: [], max_turns=2)
 
+    def test_a_rejected_file_can_be_repaired_and_the_loop_then_succeeds(self):
+        broken, repaired = "class FooTest {}", "class FooTest { @Test void a() {} }"
+        self.model(write_call(PATH, broken), reply("done"), write_call(PATH, repaired), reply("repaired"))
+        final, _, counts = self.run_loop(
+            lambda root, written: cto.methodless_test_files(root, written, exempt_stubs=True))
+        self.assertEqual((final, counts["completion_rejections"], counts["own_file_rewrites"]), ("repaired", 1, 1))
+        self.assertEqual((self.root / PATH).read_text(encoding="utf-8"), repaired)
+
+    def test_the_model_cannot_name_its_own_files(self):
+        existing = self.root / PATH
+        existing.parent.mkdir(parents=True)
+        existing.write_text("original", encoding="utf-8")
+        with self.assertRaises(tester_loop.ToolError):
+            tester_loop.call_tool(self.root, "write_file", {"path": PATH, "content": "changed", "own": [PATH]})
+        self.assertEqual(existing.read_text(encoding="utf-8"), "original")
+
+    def test_a_helper_written_in_this_run_can_be_rewritten(self):
+        helper = "app/src/test/java/com/example/Fixtures.java"
+        self.model(write_call(helper, "one"), write_call(helper, "two"), reply("done"))
+        self.run_loop(lambda root, written: [])
+        self.assertEqual((self.root / helper).read_text(encoding="utf-8"), "two")
+
+    def test_a_file_that_was_there_before_the_run_is_never_overwritten(self):
+        existing = self.root / PATH
+        existing.parent.mkdir(parents=True)
+        existing.write_text("original", encoding="utf-8")
+        self.model(write_call(PATH, "changed"), write_call(PATH, "changed again"), reply("done"))
+        _, transcript, _ = self.run_loop(lambda root, written: [])
+        self.assertEqual(existing.read_text(encoding="utf-8"), "original")
+        self.assertIn("refuses to overwrite", transcript[-2]["content"])
+
 
 class CompletionCheckTest(unittest.TestCase):
     def setUp(self):
