@@ -54,12 +54,14 @@ def run_once(config, system, user, send, timeout):
         _read_answer(row, model, send(body, timeout))
     except urllib.error.HTTPError as e:
         row["result"] = f"HTTP {e.code}: {e.read().decode('utf-8', 'replace')[:300]}"
-    except TimeoutError:
-        row["result"] = "timeout"
-    except (urllib.error.URLError, InfraFailure, KeyError, IndexError, TypeError, ValueError) as e:
-        row["result"] = f"unusable: {e}"
+    except (OSError, InfraFailure, KeyError, IndexError, TypeError, ValueError) as e:
+        row["result"] = "timeout" if _timed_out(e) else f"unusable: {e}"
     row["seconds"] = round(time.monotonic() - started, 1)
     return row
+
+
+def _timed_out(error):
+    return isinstance(error, TimeoutError) or isinstance(getattr(error, "reason", None), TimeoutError)
 
 
 def _read_answer(row, model, answer):
