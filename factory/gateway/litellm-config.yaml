@@ -8,9 +8,9 @@ model_list:
       api_base: os.environ/AZURE_OPENAI_ENDPOINT
       api_key: os.environ/AZURE_OPENAI_API_KEY
       api_version: "2024-10-21"
-  - model_name: xai
+  - model_name: moonshot
     litellm_params:
-      model: openai/grok-4.7
+      model: openai/Kimi-K3.1-Pro
       api_base: os.environ/AZURE_AI_V1_ENDPOINT
       api_key: os.environ/AZURE_OPENAI_API_KEY
   - model_name: deepseek
