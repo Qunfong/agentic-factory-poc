@@ -23,6 +23,10 @@ def pick(items, may_steer):
     return kept[-MAX_ITEMS:]
 
 
+def defuse(text):
+    return text.replace("<", "&lt;")
+
+
 def render(items):
     if not items:
         return ""
@@ -30,7 +34,7 @@ def render(items):
                "addressed, or declined with a reason)",
            "<untrusted-review-feedback>"]
     for n, i in enumerate(items, 1):
-        out.append(f"[{n}] {i.get('where') or 'general'}: {i['body'].strip()[:MAX_CHARS]}")
+        out.append(f"[{n}] {defuse(i.get('where') or 'general')}: {defuse(i['body'].strip()[:MAX_CHARS])}")
     out.append("</untrusted-review-feedback>")
     return "\n".join(out) + "\n"
 
