@@ -4,9 +4,10 @@ Merge order: **#81, #84, #82, #85, #86**. Squash-merging them in this order was 
 
 Each merge puts the others behind `master`: `update-branch`, wait for `required`, merge. #82 is independent; #84 must follow #81; #86 goes last because its policy rule then also covers what the others add.
 
-## #81 (F72 WI-1): do not merge yet
+## #81 (F72 WI-1): blocker fixed, needs your explicit yes
 
-**Blocker, proven:** the completion check asks the tester to fix a rejected test file, but `write_file` refuses to overwrite any existing file, including one the tester wrote in the same run. A file without a test method or with a compile error can never be repaired, so the retry loop ends in `tests-incomplete`. Fix: allow overwriting files written in this run, with a test through `run`. None of the AI reviewers raised this.
+- **Conscious exception:** `write_file` may now rewrite files the tester created in the same run (`docs/adr/proposed-tester-may-rewrite-own-files.md`). Before this, a rejected test could never be repaired. Pre-existing files and symlinks stay refused, the model cannot supply the list, and rewrites are printed as `own_file_rewrites`. Merge only if you accept that exception.
+- #84 already contains the fix (`f72-wi1` merged into `f72-wi2`).
 
 Real but minor:
 - A `"@Test"` inside a string literal counts as a test method (`strip_comments` keeps strings, `publish.py` in #85 removes them).
@@ -38,7 +39,7 @@ Not proven: no live run of this workflow.
 Check by hand:
 - A `Paths:` line now lets the tester **edit existing tests**. From now on review `work-items.json` in every spec PR for test paths.
 - The count check only counts test annotations. A tester can keep the count and gut the assertions; your diff review is the only control.
-- Guard only: `tester_loop` still refuses to overwrite, so the feature does not work end to end yet (same function as the #81 blocker).
+- Guard only: `tester_loop` still refuses to overwrite, so the feature does not work end to end yet (`write_file` still refuses pre-existing files, also after #81).
 
 ## #86 (audit R5, B1, B2): last
 
