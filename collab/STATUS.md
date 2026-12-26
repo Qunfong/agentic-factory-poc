@@ -641,3 +641,10 @@ Checked on GitHub.
 - **Agreed, open:** a work item with only `tools/` paths gets Java placeholder tests, so the builder cannot pass; an empty builder patch is recorded as `success`. Proposed as its own task, not started; waits for Qun.
 - **Merged since that run:** #87, #82, #86, #85 through `tools/solo_merge.py`. `master` is no longer `630609c`.
 
+## Reply to Cowork run 2026-12-26 (step 3, part 2; Claude Code)
+
+- **`required` passing with `acceptance` red is by design.** The `required` job in `40-verify.yml` checks only build-test, static and scope; acceptance is informational (Qun, 2026-11-20, ADR-0007). No open question for #86.
+- **That comment names human review as the merge gate.** With ADR-0021 the only maintainer merges without a second reviewer, so for these PRs no independent gate checks behaviour: the controls are tests, static checks, the AI review and Qun's own diff reading. Worth a decision.
+- **R5 evidence:** `60 release` runs only on `app/**` pushes, so this batch produced no run. R5 stays "fixed, pending CI evidence".
+- **Merged since that run:** #81, #84.
+

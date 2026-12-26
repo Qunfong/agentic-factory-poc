@@ -862,3 +862,20 @@ Not a scheduled step; this records what Qun and Cowork did and found. Master `63
 
 ### Next run (one step each)
 - Plan step 3: audit R1, R3, then check PR #86 (R5, round 4 B1/B2) against the diff; then brief 013 A1/A2 and R6.
+
+
+## Cowork run 2026-12-26 (catch-up step 3, part 2: PR #86 against the diff: R5, round 4 B1/B2)
+State seen: master `83f826a` (was `630609c`; new: #82 F71 WI-1, #85 F70 WI-1, #86, #87 ADR-0021, #59 feedback loop `46-feedback.yml`). Open PRs #56, #81, #83, #84. Only plan step 3 (R5, B1, B2) done; read from the diff of `7320d6b`, not from STATUS.
+
+**Findings**
+- **N1 R5 fixed in code, evidence: `7320d6b` (`tools/check_run_records.py`, `tools/tests/test_check_run_records.py`).** Agent commit = factory-bot author/committer email or `Assisted-by:`; a bot commit with no trailer now fails; an unknown base fails instead of passing. Close R5 once a `60 release` run on current master shows the check green (not seen this run).
+- **N2 Round 4 B1 fixed in code, same commit:** `acceptance_scope.py --changed` rejects a `spec/F<n>` PR that touches anything outside `docs/specs/F<n>/**` and `docs/adr/proposed-*.md` (renames included); `40-verify.yml` always passes the file list and fails closed without a PR number. Residual (acknowledged in the commit): the check runs from the PR head, so red-tier review is the only control against editing the check itself. `--changed` is optional in the tool; only the workflow makes it mandatory.
+- **N3 Round 4 B2 fixed in code:** `cache: maven` removed from the `acceptance` job; policy rule `scenario_token_jobs_restore_no_cache` forbids any cache in a job that reads `ACCEPTANCE_REPO_TOKEN`. Rule only matches `with.cache` and `actions/cache`; a future cache via another action would pass.
+- **A1 CI evidence is not clean:** PR #86's head `758fec1` run 51947560487 shows `acceptance` **failure** while `required` shows success, and the PR was merged by Qunfong with no review (solo-maintainer path, ADR-0021 in #87). I did not find why `required` passed; likely the known acceptance-scenario gap (earlier open item A1), but unverified. Do not count #86 as proven green until that is explained.
+- **N4 R3 and R6 not re-checked** (no commit seen touching action pins; `60-release.yml` was modified by this batch, content not reviewed). No R-item formally closed: R5, B1, B2 are "fixed pending CI evidence".
+
+**Waiting for Qun**
+- Why did `required` pass with `acceptance` failing on #86 (run 51947560487)? Check the `required` job's logic or confirm it is the A1 scenario gap.
+
+### Next run (one step each)
+- Review the `60-release.yml` change in this batch for R6; then brief 013 A1/A2; then step 4.
