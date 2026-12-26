@@ -26,7 +26,8 @@ It refuses: a PR by anyone else; a draft, fork or non-`master` PR; an agent PR t
 A head that only adds clean merges of `master` on top of the reviewed commit counts as reviewed. Red tier asks
 for the PR number to be typed. The record is a PR comment bound to the merged head.
 
-`60 release` fails when a commit on `master` since this check was added has neither another person's approval,
+`60 release` fails when a commit on `master` since this check was added has neither an approval of the merged head
+by another owner, member or collaborator (anyone can approve on a public repo; only theirs count),
 nor the factory bot's auto-merge (ADR-0019), nor a record written by the person who merged it.
 
 ## Consequences

@@ -137,6 +137,10 @@ def api_for(merger="maintainer", reviews=(), comments=(), pulls=True):
     return answers.__getitem__
 
 
+def approval_by(login, association="OWNER", commit=HEAD):
+    return {"user": {"login": login}, "state": "APPROVED", "author_association": association, "commit_id": commit}
+
+
 def record_by(login, head=HEAD):
     return {"user": {"login": login}, "body": records.record_marker({"head": head, "reason": "a --> b"})}
 
@@ -146,13 +150,23 @@ class MergeRecordTest(unittest.TestCase):
         return records.problem_with("c", api_for(**kwargs), "factory[bot]")
 
     def test_an_approval_by_another_person_the_bot_merge_or_a_record_pass(self):
-        approval = {"user": {"login": "maintainer"}, "state": "APPROVED"}
-        self.assertIsNone(self.problem(reviews=[approval]))
+        self.assertIsNone(self.problem(reviews=[approval_by("maintainer")]))
         self.assertIsNone(self.problem(merger="factory[bot]"))
         self.assertIsNone(self.problem(comments=[record_by("maintainer")]))
 
     def test_a_bypass_without_a_record_fails(self):
         self.assertIn("without an approval", self.problem())
+
+    def test_an_approval_that_could_not_satisfy_the_ruleset_does_not_count(self):
+        for review in (approval_by("stranger", association="NONE"),
+                       approval_by("passer-by", association="CONTRIBUTOR"),
+                       approval_by("maintainer", commit=NEW_HEAD),
+                       approval_by("author")):
+            self.assertIsNotNone(self.problem(reviews=[review]), review)
+
+    def test_a_later_change_request_cancels_the_approval(self):
+        rejected = {**approval_by("maintainer"), "state": "CHANGES_REQUESTED"}
+        self.assertIsNotNone(self.problem(reviews=[approval_by("maintainer"), rejected]))
 
     def test_a_record_for_another_head_or_from_someone_else_fails(self):
         self.assertIsNotNone(self.problem(comments=[record_by("maintainer", head=NEW_HEAD)]))

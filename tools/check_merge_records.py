@@ -7,6 +7,7 @@ import argparse, json, os, re, subprocess, sys
 
 POLICY_FILE = "tools/check_merge_records.py"
 RECORD_RE = re.compile(r"<!-- factory:solo-merge (\{.*?\}) -->")
+TRUSTED_ASSOCIATIONS = ("OWNER", "MEMBER", "COLLABORATOR")
 
 
 def record_marker(record):
@@ -25,9 +26,11 @@ def records_in(comments, author):
                 continue
 
 
-def approved_by_another(reviews, author):
-    latest = {r["user"]["login"]: r["state"] for r in reviews if r["state"] in ("APPROVED", "CHANGES_REQUESTED")}
-    return any(state == "APPROVED" and login != author for login, state in latest.items())
+def approved_by_another(reviews, author, head):
+    latest = {r["user"]["login"]: r for r in reviews
+              if r["state"] in ("APPROVED", "CHANGES_REQUESTED") and r["author_association"] in TRUSTED_ASSOCIATIONS}
+    return any(r["state"] == "APPROVED" and r["commit_id"] == head and login != author
+               for login, r in latest.items())
 
 
 def problem_with(sha, api, factory_bot):
@@ -39,7 +42,7 @@ def problem_with(sha, api, factory_bot):
     merger = pr["merged_by"]["login"]
     if factory_bot and merger == factory_bot:
         return None
-    if approved_by_another(api(f"pulls/{number}/reviews"), pr["user"]["login"]):
+    if approved_by_another(api(f"pulls/{number}/reviews"), pr["user"]["login"], pr["head"]["sha"]):
         return None
     if any(r.get("head") == pr["head"]["sha"] for r in records_in(api(f"issues/{number}/comments"), merger)):
         return None
