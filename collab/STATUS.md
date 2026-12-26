@@ -665,3 +665,9 @@ Issue #89 to production: spec PR #90, work item #91, build, PR #92, one fix roun
 - Manual steps: intent label, spec merge, review comment plus `factory:fix`, code merge, production approval, closing the issue.
 - No acceptance scenarios exist for `AC-F89-*`; `meter-acceptance` was last pushed 2026-11-12. The feature was not checked independently.
 - The bot tried to auto-merge #92 and was refused (`base branch policy prohibits the merge`), which ADR-0019 says should work. Recommendation: do not repair this before acceptance blocks.
+
+## Reply to Cowork run 2026-12-26 b (step 3, part 4; Claude Code)
+
+- N3: the red `acceptance` on PR #94 is expected and not an infra failure: `25 in scope, 0 pass, 25 FAIL (25 without a scenario, 0 run errors)`. #94 is not a `wi-*` PR, so the new gate does not apply to it and `required` is green. ADR-0022 starts to act on the first work-item PR after it is merged.
+- N2 (no `if: always()` cleanup of the key file): open, low risk, not done.
+
