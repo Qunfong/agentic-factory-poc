@@ -1,7 +1,7 @@
 """Time reviewer configurations on real PR diffs, with the same prompt 50-review sends.
 
   python tools/bench_reviewer.py --repo OWNER/REPO --pr 92 --pr 94
-      --config grok-4.7 --config grok-4.7:medium --config grok-4.7:low --config <other-deployment>
+      --config <deployment> --config <other-deployment>:low
 
 A configuration is <Azure deployment>[:<reasoning_effort>]. It calls AZURE_AI_V1_ENDPOINT with
 AZURE_OPENAI_API_KEY and asks for the key when unset. One call per configuration, PR and run, never
@@ -12,8 +12,6 @@ import argparse, getpass, json, os, pathlib, subprocess, sys, time, urllib.error
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from review import (MAX_DIFF, REASONING_EFFORTS, InfraFailure, parse_json_object,  # noqa: E402
                     review_user, well_formed)
-
-DEFAULT_CONFIGS = ("grok-4.7", "grok-4.7:medium", "grok-4.7:low")
 
 
 def parse_config(text):
@@ -85,12 +83,12 @@ def main(argv=None):
     p = argparse.ArgumentParser()
     p.add_argument("--repo", required=True)
     p.add_argument("--pr", type=int, action="append", required=True)
-    p.add_argument("--config", action="append")
+    p.add_argument("--config", action="append", required=True)
     p.add_argument("--runs", type=int, default=1)
     p.add_argument("--timeout", type=int, default=600)
     p.add_argument("--out", default="bench-review.json")
     a = p.parse_args(argv)
-    configs = [parse_config(c) for c in a.config or DEFAULT_CONFIGS]
+    configs = [parse_config(c) for c in a.config]
     endpoint = os.environ.get("AZURE_AI_V1_ENDPOINT") or input("AZURE_AI_V1_ENDPOINT: ").strip()
     key = os.environ.get("AZURE_OPENAI_API_KEY") or getpass.getpass("AZURE_OPENAI_API_KEY (hidden): ").strip()
     send = sender(endpoint, key)

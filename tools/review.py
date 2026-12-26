@@ -24,6 +24,7 @@ TRANSIENT_ERRORS = TIMEOUT_ERRORS | {"RateLimitError", "ServiceUnavailableError"
                                      "InternalServerError", "BadGatewayError"}
 ATTEMPTS = 4
 TIMEOUT_ATTEMPTS = 2           # a model too slow once is likely too slow again; don't spend 4 timeouts on it
+REVIEW_TIMEOUT_ATTEMPTS = 1    # reviewers run in parallel: one that hangs holds up the whole review (ADR-0023)
 DEFAULT_TIMEOUT_S = 180
 MAX_TIMEOUT_S = 900
 REASONING_EFFORTS = ("low", "medium", "high", "xhigh")
@@ -101,7 +102,8 @@ def retry_after(exc):
         return None
 
 
-def with_backoff(call, model, attempts=ATTEMPTS, base_delay=BASE_DELAY_S, sleep=time.sleep):
+def with_backoff(call, model, attempts=ATTEMPTS, base_delay=BASE_DELAY_S, sleep=time.sleep,
+                 timeout_attempts=TIMEOUT_ATTEMPTS):
     timeouts = 0
     for i in range(1, attempts + 1):
         try:
@@ -111,7 +113,7 @@ def with_backoff(call, model, attempts=ATTEMPTS, base_delay=BASE_DELAY_S, sleep=
             if not is_transient(e):
                 raise InfraFailure(f"{name} from {model} (not retryable)") from e
             timeouts += named(e, TIMEOUT_ERRORS)
-            if i == attempts or timeouts == TIMEOUT_ATTEMPTS:
+            if i == attempts or timeouts == timeout_attempts:
                 raise InfraFailure(f"{name} from {model} after {i} attempts") from e
             delay = base_delay * 2 ** (i - 1)
             asked = retry_after(e)
@@ -481,6 +483,12 @@ def tier_of(pr, repo):
         return "red"
 
 
+def complete(completion, args, system, user, sleep=time.sleep):
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+    return with_backoff(lambda: completion(messages=messages, num_retries=0, **args), args["model"], sleep=sleep,
+                        timeout_attempts=REVIEW_TIMEOUT_ATTEMPTS)
+
+
 def main():
     import litellm, yaml  # installed by the workflow from tools/requirements-review.txt
 
@@ -499,9 +507,7 @@ def main():
 
     def ask(family, system, user):
         args = completion_args(cfg["families"][family], os.environ)
-        r = with_backoff(lambda: litellm.completion(
-            messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
-            num_retries=0, **args), args["model"])
+        r = complete(litellm.completion, args, system, user)
         parsed = parse_json_object(r.choices[0].message.content)
         if not isinstance(parsed, dict):
             raise InfraFailure(f"{args['model']} returned no JSON object")

@@ -58,14 +58,13 @@ jobs:
       needs.authorize.outputs.required_passed == 'true' &&
       github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
-    # One call with timeout T (models.yaml timeout_s) and backoff 8/16/32 s: two timeouts take 2T+8;
-    # four slow transient errors take 4T+56. Grok (T=480): 968 s, or 1976 s. Others (T=180): 368 s, or 776 s.
-    # Reviewers run in parallel, so the slowest one bounds them. Then the verifiers run one at a time, up to
-    # two per single-source finding, so the verify phase grows with the finding count and no job limit
-    # bounds it. Then one merge call (gpt-5, 776 s at most). With timeouts only and no verifier call, the
-    # worst case is about 968 + 776 s plus about 2 min of setup, so 31 min. The other 14 min cover about one
-    # Grok verifier that times out twice, or a few that answer in about 4 min. A job that hits this limit
-    # posts nothing and fails, which is never a pass.
+    # One call with timeout T (models.yaml timeout_s) gives up at the first timeout (ADR-0023); four slow
+    # transient errors with backoff 8/16/32 s take 4T+56. T=240: 240 s, or 1016 s. T=180:
+    # 180 s, or 776 s. Reviewers run in parallel, so the slowest one bounds them. Then the verifiers run one
+    # at a time, up to two per single-source finding, so the verify phase grows with the finding count and no
+    # job limit bounds it. Then one merge call (gpt-5, 776 s at most). With timeouts only and no verifier
+    # call, the worst case is about 240 + 180 s plus about 2 min of setup, so 9 min. A job that hits this
+    # limit posts nothing and fails, which is never a pass.
     timeout-minutes: 45
     outputs:
       merge_pr: ${{ steps.review.outputs.merge_pr }}
@@ -87,7 +86,7 @@ jobs:
       - name: Install the hash-pinned review dependencies
         run: |
           pip install -q --require-hashes --only-binary=:all: -r tools/requirements-review.txt
-      - name: Review with Azure OpenAI, Azure Grok and Azure DeepSeek, verify single-source findings across families
+      - name: Review with the reviewer families in factory/models.yaml, verify single-source findings across families
         id: review
         env:
           GH_TOKEN: ${{ github.token }}
