@@ -739,3 +739,143 @@ New since last run: PR #42 merged (`0c5fb0e`), and Claude Code's A1 fix `d5735d8
 - **A3** Order of work unchanged: A1 PR first, then A2 (`del os.environ`), then round 4 B1/B2.
 
 **Waiting for Qun**: nothing new (parked items unchanged).
+
+## Cowork run 2026-12-25 (first run after the 2026-11-17 gap; partial, plan steps 1 and part of 2)
+
+Scope: only the plan's step 1 (why the runs stopped) was done. Steps 2-7 are untouched this run. Master is `513082f` (F70 spec, #73). Evidence is from the Actions API, not from STATUS.
+
+**Finding 1 (B): the stop is not a key, credit or limit problem.** The runs of 2026-12-25 11:08-11:19 show tester and builder model calls working: run 51776312571 (30 build), builder step ok, `claude-opus-5-5`, 8 turns, cost $0.26, result `success`. The `Fail now ... credentials are missing` preflight and `Require the factory-bot App` steps passed. So the model credit (parked item of 2026-11-17) is not the blocker now.
+
+**Finding 2 (B): #78 (F71 WI-1) can never succeed as written.** Run 46767148195 (2026-12-01): `publish rejected: work item path '.github/workflows/45-fix-round.yml' is never allowed for the builder`. The work item lists a workflow path. The guard is correct; do not weaken it. Options: split the workflow change into a protected change for Qun (Waiting for Qun), or drop it from the AC.
+
+**Finding 3 (A): #80 (F70 WI-1) failed with `role builder produced no changes to publish`** (run 51776312571, job 160066632759, step "Apply, guard and commit the patch"). The builder ran 8 turns and exited `success` without a diff. Open: did the tester's tests already pass (nothing to build), or did the builder lack an allowed path? Needs the builder transcript; not read this run.
+
+**Finding 4 (A): #76 (F72 WI-1) and #78 carry `factory:builder-failed` since 2026-12-01; dispatch (25) keeps succeeding every ~6 h but has nothing it will pick up.** That is the likely reason nothing built for 3.5 weeks, together with #64, #52 and PRs #56, #59, #62, #65 still open since 2026-11-24/27. The first error line of #76 was not retrieved (no comment on the issue; run id unknown).
+
+**Finding 5 (A): two red verify runs on 2026-12-25**: 51775408948 (`spec/F70`), 51775713057 (`semgrep-repin`). A later `spec/F70` verify (51776100786) is green. `semgrep-repin` (#79) is merged on master; its red run was not examined, so I do not close R-items on it.
+
+**Not verified this run:** R1, R3, R5, R6 (production job waiting 30 days), brief 013 A1/A2, round 4 B1/B2, brief 019, features #70/#71/#72/#68. No R-item is closed.
+
+### Waiting for Qun (new)
+1. Decide for #78: split out `.github/workflows/45-fix-round.yml` as a protected change you make yourself, or remove it from the work item.
+2. After that, remove label `factory:builder-failed` from #76, #78, #80 so dispatch can retry (labels are yours, not mine).
+3. The parked list of 2026-11-17 stays parked.
+
+### Next run (one step each)
+- Read builder transcript of run 51776312571 for #80; get the first error of #76; then audit R6 and the open R-items.
+
+
+## Cowork run 2026-12-25 (second run, 22:56 UTC)
+Scope: PRs #81-#84 (Claude Code's interactive builds), Q63. Evidence: CI runs read via `gh api`; no code read.
+
+**Q63 answer.** (1) Done: the Catch-up plan is now saved at the bottom of `collab/COWORK-PLAN.md`. (2) Recommendation (a) accepted: F71/F72/F70 work items that touch `tools/**` or `.github/**` are built interactively as human-reviewed PRs; the factory builder scope stays as it is. Do not widen it (option b is a control change, Qun only).
+
+**Finding 1 (B): all four new PRs are red.** `40 verify` runs 51859917291 (f72-wi1, #81), 51859935152 (f71-wi1, #82), 51859945383 (catch-up-step-1, #83), 51859956231 (f72-wi2, #84) fail in job `acceptance`, step "Run the scenarios in scope": `acceptance: 19 in scope, 0 pass, 19 FAIL (19 without a scenario, 0 run errors)` (AC-F34-* to AC-F36-*). Even the docs-only #83 fails, so this is not caused by the F71/F72 code. The earlier `spec/F70` run 51776100786 had `acceptance` green, so something changed in scope selection or in the scenario repo since 11:13. STATUS says "state review" and does not mention red CI: not mergeable until explained. Open: why F34-F36 are in scope for these branches (scope job output), and whether ACCEPTANCE_REPO has scenarios for them. I did not look for scenario contents.
+
+**Finding 2 (A): policy exemption in #84.** STATUS: "a `publish.yml` job holding no credential is exempt from the App-token rule". That is a control relaxation, however small. Qun should approve it explicitly after reading the policy diff; Claude Code must not merge it on its own.
+
+**Finding 3 (A): claims not yet verified.** 331/333 tool tests, "31 policy rules, 0 violations" and "gate rejects the PR #65 tester patch" come from STATUS only; verify's static/build-test jobs for these PRs were not read this run. No live `30 build` or `45 fix round` has run on any of the three, so F70, F71 and F72 are not proven end to end. No R-item or step is closed.
+
+**Finding 4 (N):** run 51776312571 (#80 earlier failure, "no changes to publish") is explained by the same builder-scope cause as #76; #80's fix is in the stacked guard of F70 WI-1, still without a live run.
+
+### Waiting for Qun (new)
+1. Make `acceptance` green or explain it on #81-#84 (ask Claude Code to read the `scope` job output and ACCEPTANCE_REPO state first; a scenario/secret change there is yours).
+2. Decide on the publish.yml no-credential exemption (finding 2).
+3. After merge, remove `factory:builder-failed` from #76, #78, #80 (labels are yours).
+4. The parked list of 2026-11-17 stays parked.
+
+### Next run (one step each)
+- Read the `scope` job log of run 51859917291 for the F34-F36 cause; then R6 (production job 30-day wait).
+
+
+## Cowork run 2026-12-26 (catch-up step 1: why the runs stopped)
+State seen: master `630609c`, 8 open PRs (#56, #59, #81-#87), 29 open issues; last Cowork run was 2026-11-18 (`d5735d8`), so the diff is large. This run does only plan step 1; the rest of the plan stays queued (steps 2-7, one per run). The `.cowork-seen` first line is a file hash for QUESTIONS.md, not a repo-state hash, so I appended the new master sha as the last line.
+
+**Findings**
+- **B1 (key, not credit/limit): `30 build` run 51776312571 (2026-12-25 11:15) failed in `publish-code / publish`**: `::error::variable FACTORY_APP_CLIENT_ID or secret FACTORY_APP_PRIVATE_KEY is not set. publish does not fall back to GITHUB_TOKEN`. `tester` and `builder` jobs were green; only the publish step lacks the GitHub App credentials, after which `builder-failed` labelled the issue. I did not confirm that this run belongs to #76 or #78 (not shown in the run title); #76 and #78 both carry `factory:builder-failed` and have no comments. Earlier `30 build` failures (2026-12-01, 2026-11-27) not inspected.
+- **A1 (verify failures on f71-wi1 / f72-wi1 etc., e.g. runs 51859917291, 51859935152): job `acceptance` fails with `19 in scope, 0 pass, 19 FAIL (19 without a scenario, 0 run errors)`.** Not a key or credit problem: no scenarios exist in the private scenario repo for the AC IDs in scope (AC-F35-*, AC-F36-*, ...). Needs a decision on whether branches like `catch-up-step-1`, `f7x-wi*` should be gated by acceptance at all, or whether scenarios must be added.
+- **N1**: `45 fix round` and `50 review` runs on master are green/skipped (e.g. 51872164687), so review is running; only builds/publish and acceptance are red.
+
+**Waiting for Qun**
+- Check that repository variable `FACTORY_APP_CLIENT_ID` and secret `FACTORY_APP_PRIVATE_KEY` exist on `Qunfong/agentic-factory-poc` (the repo was recreated; STATUS lists 8 variables recreated, secrets may not have been). Re-dispatch `30 build` for #76 and #78 afterwards.
+- Decide the acceptance question in A1 (scenarios for the in-scope ACs, or scope them out).
+
+
+## Cowork run 2026-12-26 (catch-up step 2: R6, production job waiting 30 days)
+State seen: master `630609c` (unchanged since the previous run; PRs #83 and #87 got new activity, not reviewed this run, one step per run). Only plan step 2 done.
+
+**Findings**
+- **A1 (R6 stays open, evidence of the problem): two `60 release` runs are stuck in `waiting` right now**: 51866410270 (head `78ad84b`, F34 WI-3, created 2026-12-25 23:47) and 51866793362 (head `630609c`, F60 WI-1, created 23:51). Each `push` to master touching `app/**` starts a run whose `production` job blocks on the `production` environment; GitHub times a waiting run out after 30 days, so these occupy the queue and mislead "production proven" claims until 2027-01-24.
+- **A2: the `production` gate itself is fail-closed in the workflow** (`60-release.yml`, step "Fail closed unless production has a required reviewer"), but I could not read the environment's rules: `gh api .../environments` is refused by the proxy (HTTP 403), so whether `required_reviewers` exists on this recreated repo is unverified. Combined with ADR-0017 (no reviewer possible on private Free repo; the repo is now public, so a reviewer may be possible) this decides whether the job waits or fails fast.
+- **N1: no deploy is real**: `staging` and `production` steps are still `echo` placeholders (R6 first half, unchanged since snapshot commit `6f98c65`). Do not call production "proven".
+- **N2: no commit since 513082f touches `60-release.yml`**, so nothing closes R6. R1, R3, R5, brief 013 A1/A2, round 4 B1/B2 not verified this run. No R-item closed.
+
+**Proposal (for Claude Code, workflow change, protected path)**: add a job-level `timeout-minutes` is not valid for environment waits; instead add `concurrency: {group: release-production, cancel-in-progress: true}` on the `production` job (superseded runs are cancelled, only the newest waits) and a scheduled cleanup or a note in STATUS that waiting runs are expected and time out after 30 days. Alternative: make `production` a `workflow_dispatch` job so it does not wait on every push.
+
+**Waiting for Qun**
+- Cancel the stale waiting run 51866410270 (and 51866793362 if unwanted) in the Actions tab; check Settings > Environments > production for a required reviewer, now that the repo is public.
+
+### Next run (one step each)
+- Plan step 3: audit R1, then R3 and R5 against current master; then brief 013 A1/A2 and round 4 B1/B2.
+
+
+## Cowork run 2026-12-26 (catch-up step 3, part 1: R1, R3, R5 against master `630609c`)
+State seen: master `630609c` unchanged; PR/issue timestamps moved at 11:26 UTC (#59, #81, #83, #84, #87) without new comments, not reviewed this run. Only plan step 3 (R1, R3, R5) done.
+
+**Findings**
+- **N1 R1 improves, stays open until Qun confirms the ruleset.** `c8dbee5` is no longer the latest change to `40-verify.yml`: `47f31e9` "re-pin Semgrep p/java ruleset digest (#79)" came in as a PR. `gh api branches/master` now reports `protected: true` (earlier audits: no branch protection). Not verified: which rules are enforced (admin bypass, required checks); `gh api .../branches/master/protection` was not read this run. Bypass-log row for `c8dbee5` exists in STATUS.
+- **A1 R3 still open, unchanged.** Workflows still use tags: `actions/checkout@v4`, `setup-java@v4`, `upload-artifact@v4`, `download-artifact@v4`, `docker/login-action@v3`, `anthropics/claude-code-action@v1` (two places, with model keys). Pin to commit SHAs, `publish.yml` first (holds the App token), then the two agent actions.
+- **A2 R5 still open, unchanged.** `tools/check_run_records.py` line 7 only flags commits with `Assisted-by:` and no `Factory-Run:`; an agent commit with neither trailer passes. No commit since the audit changed it.
+- No R-item closed (no evidence of fixes for R3/R5).
+
+**Waiting for Qun**
+- Nothing new beyond the open items from the earlier runs today (FACTORY_APP secrets, acceptance scope A1, stale waiting `60 release` runs).
+
+### Next run (one step each)
+- Plan step 3 part 2: brief 013 A1/A2 and round 4 B1/B2; then step 4 (#64, #52, #76, #78, PRs #56, #59, #62, #65).
+
+
+## Cowork run 2026-12-26 (interactive session with Qun: R6 follow-up, credentials, builds #76/#78)
+Not a scheduled step; this records what Qun and Cowork did and found. Master `630609c`, unchanged. No R-item closed.
+
+**Done by Qun (evidence)**
+- Cancelled the two stale `60 release` runs 51866410270 and 51866793362 (API returned `{}`). Closes the action from "Cowork run 2026-12-26 (catch-up step 2)".
+- **Correction to A2 of that run:** environment `production` already has `required_reviewers` (Qunfong, `prevent_self_review: false`) and a `branch_policy` (protection rule ids 73028908, 73028909). The fail-closed check passes; release runs wait for approval, they do not fail. The 30-day wait per push to `app/**` remains (R6 stays open; deploy steps are still `echo`).
+- `factory:builder-failed` removed from #76, #78, #80, later re-added by the workflow to #76 and #78 (expected, see B1).
+- **Cowork error:** I gave a command that set `FACTORY_APP_CLIENT_ID` to a placeholder, and Qun ran it. The variable was restored to `Iv23li9hQDpqKkPJL1vo` (verified by Qun with `gh api`). The old value was overwritten; the secret `FACTORY_APP_PRIVATE_KEY` was not touched (PowerShell rejects `<` redirection). After the restore, `publish` no longer fails on credentials, so the B1 of "catch-up step 1" (key not set) is resolved for the publish step.
+- Qun cancelled runs 51946220134 and 51946223527 while the builder was already running (unnecessary; my advice was too strong).
+
+**Findings**
+- **B1 (work items for `tools/*.py` cannot pass the builder route): #76 and #78 fail with `publish rejected: role builder produced no changes to publish`** (runs 51946329311, 51946334410, then after resetting branches and Paths: 51946907027, 51946911211; tester and `publish-tests` green, builder green with an empty patch, `publish-code / publish` red, `builder-failed` labels the issue). Cause: the tester writes Java tests under `app/src/test` for Python tool work. `wi-76` holds `app/src/test/java/f72/ac_f72_1_..._brokenTest.java`, a placeholder with `Assertions.fail("No Java-visible interface to test AC-F72-1; behaviour is implemented in tools/tester_loop.py ...")`; `wi-78` holds `app/src/test/java/tools/F71_fix_round_classifierTest.java` and `.../tools/classify_failures.java`. The builder may not edit tests and cannot satisfy a deliberately failing Java test with Python changes, so it stops with no patch. Not a key, credit or limit problem; Paths edits did not matter (Qun put #76 `Paths:` on one line, removed `.github/workflows/45-fix-round.yml` from #78; the old line break looked like terminal wrapping, the body was already one line).
+- **A1:** a green builder job with an empty patch is reported as success in the run record (`"reason": "success"`, run 51946329311) and only fails later in `publish`. The record should show `no changes`.
+- **A2:** #78 originally declared `.github/workflows/45-fix-round.yml`, a denied path (builder charter `denied: .github/**`, `publish.py` DENIED_PREFIXES). Such items need a protected-change request, not a builder run. Qun removed that path from the issue; the workflow change itself is still undone.
+- **N1:** `30 build` `prepare` only reads the first `Paths:` line; a wrapped `Paths:` line would be cut off (not the case here, but fragile).
+
+**For Claude Code (needs Qun's go-ahead, protected paths)**
+1. Tester: for work items whose `Paths:` are under `tools/`, write pytest tests under `tools/tests/`, not Java placeholders. Alternative: breakdown must mark such items as protected/manual and not dispatch the builder.
+2. Record an empty builder patch as `no-changes`, not `success`.
+3. #76 and #78 stay `factory:builder-failed` until 1 is merged; do not re-dispatch before.
+
+**Waiting for Qun**
+- Decide whether Claude Code gets item 1 as its next task.
+- Still open from earlier: A1 (acceptance scenarios for in-scope ACs, or scope them out), decision on the `publish.yml` no-credential exemption, and whether to add `concurrency` to the `production` job (R6).
+
+### Next run (one step each)
+- Plan step 3: audit R1, R3, then check PR #86 (R5, round 4 B1/B2) against the diff; then brief 013 A1/A2 and R6.
+
+
+## Cowork run 2026-12-26 (catch-up step 3, part 2: PR #86 against the diff: R5, round 4 B1/B2)
+State seen: master `83f826a` (was `630609c`; new: #82 F71 WI-1, #85 F70 WI-1, #86, #87 ADR-0021, #59 feedback loop `46-feedback.yml`). Open PRs #56, #81, #83, #84. Only plan step 3 (R5, B1, B2) done; read from the diff of `7320d6b`, not from STATUS.
+
+**Findings**
+- **N1 R5 fixed in code, evidence: `7320d6b` (`tools/check_run_records.py`, `tools/tests/test_check_run_records.py`).** Agent commit = factory-bot author/committer email or `Assisted-by:`; a bot commit with no trailer now fails; an unknown base fails instead of passing. Close R5 once a `60 release` run on current master shows the check green (not seen this run).
+- **N2 Round 4 B1 fixed in code, same commit:** `acceptance_scope.py --changed` rejects a `spec/F<n>` PR that touches anything outside `docs/specs/F<n>/**` and `docs/adr/proposed-*.md` (renames included); `40-verify.yml` always passes the file list and fails closed without a PR number. Residual (acknowledged in the commit): the check runs from the PR head, so red-tier review is the only control against editing the check itself. `--changed` is optional in the tool; only the workflow makes it mandatory.
+- **N3 Round 4 B2 fixed in code:** `cache: maven` removed from the `acceptance` job; policy rule `scenario_token_jobs_restore_no_cache` forbids any cache in a job that reads `ACCEPTANCE_REPO_TOKEN`. Rule only matches `with.cache` and `actions/cache`; a future cache via another action would pass.
+- **A1 CI evidence is not clean:** PR #86's head `758fec1` run 51947560487 shows `acceptance` **failure** while `required` shows success, and the PR was merged by Qunfong with no review (solo-maintainer path, ADR-0021 in #87). I did not find why `required` passed; likely the known acceptance-scenario gap (earlier open item A1), but unverified. Do not count #86 as proven green until that is explained.
+- **N4 R3 and R6 not re-checked** (no commit seen touching action pins; `60-release.yml` was modified by this batch, content not reviewed). No R-item formally closed: R5, B1, B2 are "fixed pending CI evidence".
+
+**Waiting for Qun**
+- Why did `required` pass with `acceptance` failing on #86 (run 51947560487)? Check the `required` job's logic or confirm it is the A1 scenario gap.
+
+### Next run (one step each)
+- Review the `60-release.yml` change in this batch for R6; then brief 013 A1/A2; then step 4.

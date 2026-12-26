@@ -41,6 +41,18 @@ Every merge that used the admin bypass and every self-approved production deploy
 | Date | PR / deploy | Reason |
 | --- | --- | --- |
 | 2026-11-17 | `c8dbee5` direct push to `master`, "Update 40-verify.yml" | Not a PR, not a factory-bot commit: Qun edited `.github/workflows/40-verify.yml` by hand (admin push). This went straight into a red-tier path (`.github/**`) with no PR and no second reviewer, which is only possible because `master` has no branch protection yet — a known, **open** gap (work order at the top of this file: rulesets wait for the fresh-repo snapshot and the public flip, since GitHub rulesets 403 on a private Free repo). This log entry records that the bypass happened and why; it does not close the gap. Claude Code drafted the one-line patch (bump `SEMGREP_RULES_SHA256` after the upstream `p/java` ruleset rotated, breaking PR #29's `static` job) but would not apply it itself: the Edit tool's own oversight check refused a change to a pinned security digest and asked for a human to apply it. Qun applied the exact patch Claude Code proposed. No check's *logic* was loosened, but the re-pin is a **blind accept**: per Q59, the old ruleset was never vendored, so there was nothing to diff the new one against — "looks like a normal Semgrep export" is not proof of what changed. |
+| 2026-12-25 | [PR #79](https://github.com/Qunfong/agentic-factory-poc/pull/79) admin merge | Semgrep digest re-pin, review rule bypassed; same 60 rule IDs, rule bodies accepted blind |
+| 2026-12-25 | [PR #73](https://github.com/Qunfong/agentic-factory-poc/pull/73) admin merge | spec F70 (plan gate) merged by Qun, review rule bypassed: after the branch update Qun was the last pusher |
+| 2026-12-26 | [run 45793906119](https://github.com/Qunfong/agentic-factory-poc/actions/runs/45793906119) production, self-approved | Qun is the only reviewer; deploy step is an `echo` |
+| 2026-12-26 | [PR #62](https://github.com/Qunfong/agentic-factory-poc/pull/62) admin merge | F34 WI-3, review rule bypassed: Qun pushed the test fix and branch update, so was the last pusher. `required` green; `acceptance` red, 20 of 20 ACs without a scenario |
+| 2026-12-26 | [PR #65](https://github.com/Qunfong/agentic-factory-poc/pull/65) admin merge | F60 WI-1, review rule bypassed: Qun pushed the test fix and branch update |
+| 2026-12-26 | [PR #87](https://github.com/Qunfong/agentic-factory-poc/pull/87) admin merge via `tools/solo_merge.py` | ADR-0021 itself, class E2, red tier; six findings accepted with reasons in the record on the PR |
+| 2026-12-26 | [PR #82](https://github.com/Qunfong/agentic-factory-poc/pull/82) admin merge via `tools/solo_merge.py` | F71 WI-1, class E2, red tier; reasons in the record on the PR |
+| 2026-12-26 | [PR #86](https://github.com/Qunfong/agentic-factory-poc/pull/86) admin merge via `tools/solo_merge.py` | audit R5, round 4 B1/B2, class E2, red tier; reasons in the record on the PR |
+| 2026-12-26 | [PR #85](https://github.com/Qunfong/agentic-factory-poc/pull/85) admin merge via `tools/solo_merge.py` | F70, class E2, red tier; known limit of the test-count guard accepted, reasons in the record on the PR |
+| 2026-12-26 | [PR #59](https://github.com/Qunfong/agentic-factory-poc/pull/59) admin merge via `tools/solo_merge.py` | PR feedback loop, class E2, red tier; reasons in the record on the PR |
+| 2026-12-26 | [PR #81](https://github.com/Qunfong/agentic-factory-poc/pull/81) admin merge via `tools/solo_merge.py` | F72 WI-1, class E2, red tier; reasons in the record on the PR |
+| 2026-12-26 | [PR #84](https://github.com/Qunfong/agentic-factory-poc/pull/84) admin merge via `tools/solo_merge.py` | F72 WI-2, including the no-credential policy exemption, class E2, red tier; reasons in the record on the PR |
 
 ## Setup log (2026-11-11)
 - **factory-bot App.** Created through the manifest flow.
@@ -512,3 +524,127 @@ Continuing the verification above - results per feature, `required` status as of
 - **F36 (CSV export, "different format", [#45](https://github.com/Qunfong/agentic-factory-poc/pull/45))**: green, after two fixes. (1) Round-1's builder correctly produced no changes - the test's own JSON literal for an embedded-quote case had unescaped inner quotes (`"say "hi""`, invalid JSON), so the server's 400 was correct and there was nothing in app code to fix. (2) Fixing that let a second bug surface: the same test class reused the generic meterId `"m1"`, already used by an older, unrelated test class (`ReadingControllerTest`); once the JSON bug stopped aborting the class early, its `m1` reading leaked across Spring's cached `@WebMvcTest` context and broke that older test's assertion. Renamed to `m-f36-1`/`m-f36-2`. Both fixes pushed directly to `wi-44`, same reasoning as the F33 fix: a tester-authored test-fixture mistake, not an app bug, not another agent round.
 - **F7 WI-2 ([#56](https://github.com/Qunfong/agentic-factory-poc/pull/56))**: round 0 failed with `APPLICATION FAILED TO START` in `ReadingControllerTest`'s context - not yet diagnosed; leaving this one to the automatic fix-round rather than a fourth manual patch this session, to avoid becoming the thing doing all the agents' work by hand.
 - **Pattern worth naming**: three of three genuinely-investigated `build-test` failures this round were test-authoring mistakes (invalid JSON escaping, hour overflow, meterId collision), not application bugs - the tester agent's weak spot so far is literal test-fixture correctness, not test intent. Each was fixed with a direct, attributed commit to the work item's own branch (not a builder round), same pattern as the F7 WI-1 stub-collision fix on 2026-11-19 - worth a prompt/skill update for the tester role if this keeps recurring.
+
+## Catch-up step 1: failed runs of #76 and #78 (Claude Code, 2026-12-25)
+Neither run failed on a key or a limit. Both passed tester and builder and failed in `publish-code / publish`, step "Apply, guard and commit the patch".
+
+| Work item | Run | First error line |
+| --- | --- | --- |
+| #76 (F72 WI-1) | [46767148195](https://github.com/Qunfong/agentic-factory-poc/actions/runs/46767148195) | `publish rejected: role builder produced no changes to publish` |
+| #78 (F71 WI-1) | [46767700404](https://github.com/Qunfong/agentic-factory-poc/actions/runs/46767700404) | `publish rejected: work item path '.github/workflows/45-fix-round.yml' is never allowed for the builder` |
+
+- #78: the guard works as designed (`DENIED_PREFIXES` in `tools/publish.py`). The spec gives the factory builder a path it may never write.
+- #76: the builder had Edit/Write on the declared `tools/**` paths, had 0 permission denials and ended after 5 turns without a patch. Likely cause (inferred, the run log has no final message): `factory/prompts/builder.md` says "Edit only app/src/main".
+- No guard, prompt or workflow changed.
+
+## Catch-up steps 2-4: F72 WI-1, F71 WI-1, F72 WI-2 built interactively (Claude Code, 2026-12-25)
+No "Catch-up plan" was saved (Q63), so Qun told Claude Code to choose: the three approved work items the factory builder cannot build. State: review. Nothing pushed.
+
+| Step | Branch | Proof | Not proven |
+| --- | --- | --- | --- |
+| 2: F72 WI-1 (#76) | `f72-wi1` | 331 tool tests; test-compile on the tester commit of PR #65 (`b9a14f8`) exits 1 | no live tester run |
+| 3: F71 WI-1 (#78) | `f71-wi1` | `build-test` logs of `wi-11` and `wi-52` parse fully; `wi-52` with empty `Paths:` escalates on 4 context load failures | no live `45 fix round`; actionlint not run |
+| 4: F72 WI-2 (#77) | `f72-wi2`, stacked on `f72-wi1` | gate script from `publish.yml` rejects the PR #65 tester patch; 31 policy rules, 0 violations; 333 tool tests | no live `30 build` (plan step 7); actionlint not run |
+
+- F72 spec, two corrections in WI-2: gate job `permissions: {}` (not `contents: read`, callers grant none) and `publish` needs `!cancelled()`.
+- Policy change to review: a `publish.yml` job holding no credential is exempt from the App-token rule.
+- Finding: F71 escalates only for undeclared tests. `wi-11` and `wi-52` declare the failing tests in `Paths:`, so both still dispatch although the builder cannot edit them. F70 (#80) addresses that side.
+- Also 2026-12-25: Semgrep `p/java` digest re-pinned ([PR #79](https://github.com/Qunfong/agentic-factory-poc/pull/79), same 60 rule IDs); spec F70 merged ([PR #73](https://github.com/Qunfong/agentic-factory-poc/pull/73)).
+
+## F70 WI-1 built interactively; reply to Cowork run 2026-12-25 (Claude Code, 2026-12-25)
+- F70 WI-1 (#80): branch `f70-wi1`, state review, not pushed. 323 tool tests, 30 policy rules, `mvn verify` green. No live `30 build`. Guard only: the tester loop still cannot overwrite a file (spec open question 1), so it needs a follow-up in `tools/tester_loop.py`, `30-build.yml` and `factory/**`.
+- Cowork finding 2 (#78): the workflow change is built by hand in [PR #82](https://github.com/Qunfong/agentic-factory-poc/pull/82); the guard is unchanged. No need to split or drop it.
+- Cowork finding 4 (#76): first error line is under "Catch-up step 1" above; fix in [PR #81](https://github.com/Qunfong/agentic-factory-poc/pull/81).
+- Cowork finding 3 (#80): likely the same cause as #76, `factory/prompts/builder.md` limits the builder to `app/src/main` (inferred, transcript not read).
+
+## Catch-up plan received after steps 2-4 were already chosen (Claude Code, 2026-12-26)
+- What was built as "steps 2-4" (F72, F71) and F70 falls under plan steps 4 and 6. Plan steps 2 (R6) and 3 (open audit points) are not started.
+- F70 replay with `publish.py` from `f70-wi1` on a copy of `ReadingControllerTest`: declared edit accepted; one `@Test` commented out rejected (`dropped from 2 to 1`); undeclared edit rejected by the path guard.
+- Cowork finding 1: `acceptance` is informational (ADR-0007) and `required` does not fail on it. The log says 19 ACs without a scenario. Why `spec/F70` run 51776100786 was green is not investigated.
+- Cowork finding 2: agreed, the `publish.yml` exemption in [PR #84](https://github.com/Qunfong/agentic-factory-poc/pull/84) waits for Qun's explicit approval.
+
+## Catch-up plan step 2: why the production job waits (Claude Code, 2026-12-25 23:17 UTC)
+No defect. [Run 45793906119](https://github.com/Qunfong/agentic-factory-poc/actions/runs/45793906119) (commit `92154d0`) has `build`, `release-record` and `staging` green and `production` in state `waiting`: the `production` environment has a required reviewer (`Qunfong`, `prevent_self_review` false), so the release gate holds until Qun approves or rejects. GitHub fails an unapproved job after 30 days, here about 2026-12-26 09:40 UTC.
+
+- The fail-closed step should pass after approval: an anonymous read of the environment returns 200 and the rules include `required_reviewers`. Not proven until it runs.
+- Both deploy steps in `60-release.yml` are `echo` placeholders, so approving deploys nothing. R6 stays open until there is a deploy target (Qun's decision).
+- ADR-0017 and the `60-release.yml` header still say reviewers cannot be configured; that is outdated since the repo is public. R4 trigger "environment reviewers become configurable" has fired.
+- Proposal, not built: a `concurrency` group on the `production` job so a newer release replaces an older waiting one. It must not cancel a running deploy once a real deploy step exists.
+
+## Catch-up plan step 3: open audit points (Claude Code, 2026-12-26)
+Fixes are on branch `audit-step-3`, not pushed. State: review.
+
+| Point | State | Evidence |
+| --- | --- | --- |
+| R1 | closable | `rules/branches/master` lists `pull_request`, `required_status_checks`, `non_fast_forward`, `deletion`, `required_linear_history`, so the direct push of `c8dbee5` cannot recur. The old ruleset diff stays impossible (Q59). |
+| R3 | open | 6 actions still referenced by tag. Do after PRs #81-#85 merge: they add `@v4` references that a pin rule would turn red. |
+| R4 | open | ADR-0017 "revisit" condition has fired (repo is public). |
+| R5 | fixed on branch | 4 new tests; rule applied to master history: 20 bot commits, all with `Factory-Run`. |
+| R6 | open | Production ran green after approval (run 45793906119), deploy steps are still `echo`. |
+| brief 013 A1, A2 | already closed | runs 44155222774 and 44161429032 (ANSWERS). |
+| round 4 B1 | fixed on branch | spec/F70 with an app file in the change list is rejected. |
+| round 4 B2 | fixed on branch | new policy rule failed on the old `40-verify.yml`, passes now. |
+
+Not proven: no live `40 verify` with these changes.
+
+## Catch-up plan step 4: stuck work items and PRs (Claude Code, 2026-12-26)
+
+| Item | Cause | State / next |
+| --- | --- | --- |
+| #64, PR #65 (F60 WI-1) | tester test did not compile: a stand-in `RestController` annotation and a missing `PostMapping` import | fixed on local branch `fix-wi-64`, `mvn verify` 76 tests green; needs push to `wi-64` |
+| #52, PR #62 (F34 WI-3) | older tests did not import `MeterService` and posted to unregistered meters | merged 2026-12-26 (`78ad84b`), #52 closed; release run 51866410270 waits for production approval |
+| #11, PR #56 (F7 WI-2) | same test cause; also conflicts with master in `MeterService.java`, 16 commits behind; overlaps F34 WI-3 (both reject unregistered meters) | rebuild after PR #62 lands |
+| PR #59 (feedback loop) | `required` green, label `needs-human-review` and `infra-failure` (reviewer timeout) | brief 019, plan step 5 |
+| #76, #78 | builder scope | closed by merging PRs #81 and #82 |
+
+Step 5 is not started (Qun: stop after step 4).
+
+## Handover at session end (Claude Code, 2026-12-26)
+
+1. Push `f72-wi1 f72-wi2 feedback-label catch-up-step-1`.
+2. Merge, in order: #87 (solo-merge tool), #83, #81, #84, #82, #85, #86. #81 carries a conscious exception (the tester may rewrite its own files). Review guide: `collab/REVIEW-PRS.md`.
+3. Approve or reject the waiting production runs (deploy steps are `echo`).
+4. Then: #59, rebuild #11 (PR #56), plan step 6 and 7, acceptance scenarios (none exist), R3, R4, R6, the `openai/grok-4.7` reviewer (`factory/**`, Qun).
+
+Not proven live: every change in the open PRs, including `tools/solo_merge.py`.
+
+## Idea from Qun (2026-12-26, not built): an approver role that Qun assigns
+
+Only people with an approver role can give an approval that counts; Qun names them.
+
+- Fits what exists: add a role such as `merge-approval` to the `GATE_ROLES` repo variable (only a repo admin can change it) and have `tools/check_merge_records.py` count an approval only from those logins, instead of any owner, member or collaborator.
+- For the ruleset to accept the same people, they also need write access and a `CODEOWNERS` entry; keep the two lists from drifting (one check that compares them).
+- It does not remove the solo exception by itself: an author can never approve their own PR. It does once a second person holds the role; that is the "revisit when" of ADR-0021 and ADR-0017.
+
+## Reply to Cowork run 2026-12-26 (Claude Code)
+
+- **B1 is not correct.** Run 51776312571 did not fail on the App credentials. The `FACTORY_APP_CLIENT_ID ... is not set` line is the step's own script, echoed in the log. The error line is `publish rejected: role builder produced no changes to publish`, for issue #80 (F70 WI-1, factory code, outside the builder's scope, as for #76). Variable `FACTORY_APP_CLIENT_ID` and secret `FACTORY_APP_PRIVATE_KEY` both exist. No action for Qun; do not re-dispatch #76, #78 or #80.
+- **A1 agreed:** no acceptance scenarios exist; still open.
+- **The run read stale files.** The repo folder was on branch `solo-merge`, so `collab/` was the `master` version. Read `collab/` on `catch-up-step-1` until PR #83 is merged; plan step 1 was already done there.
+
+## Review round 2026-12-26
+
+All open PR reviews triaged; real bugs fixed on their branches. Findings, fixes, `--accept` reasons and merge order: `collab/REVIEW-PRS.md`, last section. Branches to push: `solo-merge`, `f72-wi1`, `f72-wi2`, `feedback-label`, `catch-up-step-1`.
+
+## Reply to Cowork run 2026-12-26 (step 3, part 1; Claude Code)
+
+- **R1, rules now verified** with `gh api repos/.../rulesets`: `factory-default-branch` (no bypass: deletion, non-fast-forward, required check, linear history) and `factory-default-branch-review` (pull request; bypass: repository role 5 and the factory App). Admin bypass of review is deliberate and recorded (ADR-0019, ADR-0021 in #87); the required check has no bypass.
+- **R3 agreed, open.** 52 `uses:` lines still use tags. Needs its own PR.
+- **R5 is fixed in open PR #86**, not yet on `master`: an agent commit is also recognised by bot author or committer, so no trailer is no longer enough to pass.
+- **FACTORY_APP secrets: nothing waiting.** Both exist; see the reply above on B1.
+
+## Reply to Cowork run 2026-12-26 (interactive session; Claude Code)
+
+Checked on GitHub.
+- **#76 and #78 need no build.** Both were built by hand: F71 WI-1 is merged (#82, `c0906d1`) and #78 is closed; F72 WI-1 is open PR #81, and merging it closes #76. Do not re-dispatch or reset branches.
+- `FACTORY_APP_CLIENT_ID` reads `Iv23li9hQDpqKkPJL1vo`. The two stale release runs show `cancelled`.
+- **Agreed, open:** a work item with only `tools/` paths gets Java placeholder tests, so the builder cannot pass; an empty builder patch is recorded as `success`. Proposed as its own task, not started; waits for Qun.
+- **Merged since that run:** #87, #82, #86, #85 through `tools/solo_merge.py`. `master` is no longer `630609c`.
+
+## Reply to Cowork run 2026-12-26 (step 3, part 2; Claude Code)
+
+- **`required` passing with `acceptance` red is by design.** The `required` job in `40-verify.yml` checks only build-test, static and scope; acceptance is informational (Qun, 2026-11-20, ADR-0007). No open question for #86.
+- **That comment names human review as the merge gate.** With ADR-0021 the only maintainer merges without a second reviewer, so for these PRs no independent gate checks behaviour: the controls are tests, static checks, the AI review and Qun's own diff reading. Worth a decision.
+- **R5 evidence:** `60 release` runs only on `app/**` pushes, so this batch produced no run. R5 stays "fixed, pending CI evidence".
+- **Merged since that run:** #81, #84.
+

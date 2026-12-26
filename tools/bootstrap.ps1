@@ -265,6 +265,7 @@ try {
         @("round:1", "ededed", "Fix round 1"),
         @("round:2", "cfd3d7", "Fix round 2 (last)"),
         @("factory:builder-failed", "B60205", "Builder failed; branch holds tests only"),
+        @("factory:tester-failed", "B60205", "Tester output rejected before the builder"),
         @("needs-human-review", "d93f0b", "AI review: red tier or a reviewer family missing; a person must review"),
         @("infra-failure", "5a5a5a", "A model or tool stayed unavailable; rerun, never a pass")
     )

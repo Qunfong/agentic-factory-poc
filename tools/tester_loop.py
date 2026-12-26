@@ -1,8 +1,8 @@
 """Brief 013: LiteLLM-driven tester tool loop, replacing openai/codex-action.
 
 Runs the tester role as a tool-calling loop on Azure gpt-5 (same family/model as 50-review).
-Tools: read_file, list_files (read anywhere in the repo), write_file (new files only, under
-app/src/test/**) and run_mvn (a fixed argument allow-list). No shell, no network tool, no git.
+Tools: read_file, list_files (read anywhere in the repo), write_file (new files, or files
+written earlier in the same run, under app/src/test/**) and run_mvn (a fixed argument allow-list). No shell, no network tool, no git.
 
 Path rules are enforced here (reject .., absolute paths, anything outside app/src/test/** for
 writes) and again by the publish guard (tools/check_paths.py) downstream; this loop is not
@@ -21,10 +21,11 @@ import argparse, json, os, pathlib, re, subprocess, sys, time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from check_paths import compile_glob, unsafe  # noqa: E402
+from check_tester_output import (  # noqa: E402
+    TEST_COMPILE_ARGS, TEST_COMPILE_FAILED, Finding, methodless_test_files)
 from review import InfraFailure, completion_args, with_backoff  # noqa: E402
 
 WRITE_GLOB = compile_glob("app/src/test/**")
-TEST_COMPILE_ARGS = ("-B", "-q", "-f", "app/pom.xml", "test-compile")
 TEST_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.$]*(#[A-Za-z_][A-Za-z0-9_]*)?$")
 SCRUBBED_ENV_KEYS = ("AZURE_OPENAI_API_KEY",)
 MAX_TURNS = 60          # backstop only; the charter's max_active_minutes is the real limit
@@ -41,7 +42,8 @@ TOOLS = [
         "parameters": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}}},
     {"type": "function", "function": {
         "name": "write_file",
-        "description": "Create a new test file under app/src/test/**. Fails if the file already exists.",
+        "description": "Create a test file under app/src/test/**, or rewrite one you created in this run. "
+                       "Fails for any other existing file.",
         "parameters": {"type": "object",
                        "properties": {"path": {"type": "string"}, "content": {"type": "string"}},
                        "required": ["path", "content"]}}},
@@ -94,13 +96,23 @@ def resolve_contained(repo_root, path):
     return real
 
 
-def validate_write_path(repo_root, path):
+def passes_through_link(repo_root, path):
+    root = repo_root.resolve()
+    try:
+        return (root / path).resolve() != root / path
+    except (OSError, RuntimeError):
+        return True
+
+
+def validate_write_path(repo_root, path, own=frozenset()):
     reason = unsafe(path)
     if reason:
         return f"bad path {path!r}: {reason}"
     if not WRITE_GLOB.matches(path):
         return f"write outside app/src/test/**: {path!r}"
-    if (repo_root / path).exists():
+    if passes_through_link(repo_root, path):
+        return f"refuses a path through a link: {path!r}"
+    if path not in own and (repo_root / path).exists():
         return f"refuses to overwrite an existing file: {path!r}"
     return None
 
@@ -136,8 +148,8 @@ def list_files(repo_root, path):
     return sorted(out)
 
 
-def write_file(repo_root, path, content):
-    err = validate_write_path(repo_root, path)
+def write_file(repo_root, path, content, own=frozenset()):
+    err = validate_write_path(repo_root, path, own)
     if err:
         raise ToolError(err)
     full = repo_root / path
@@ -163,11 +175,43 @@ def run_mvn(repo_root, args):
 DISPATCH = {"read_file": read_file, "list_files": list_files, "write_file": write_file, "run_mvn": run_mvn}
 
 
-def call_tool(repo_root, name, args):
+def call_tool(repo_root, name, args, written=frozenset()):
     fn = DISPATCH.get(name)
     if fn is None:
         raise ToolError(f"unknown tool: {name!r}")
+    if name == "write_file":
+        args = {**args, "own": written}
     return fn(repo_root, **args)
+
+
+class TestsIncomplete(Exception):
+    def __init__(self, findings, transcript, counts):
+        super().__init__("; ".join(f"{f.path}: {f.detail}" for f in findings))
+        self.transcript = transcript
+        self.counts = counts
+
+
+class CompletionCheck:
+    def __call__(self, repo_root, written):
+        return methodless_test_files(repo_root, written, exempt_stubs=True) + compile_findings(repo_root)
+
+
+def compile_findings(repo_root):
+    try:
+        result = run_mvn(repo_root, list(TEST_COMPILE_ARGS))
+    except ToolError as e:
+        raise InfraFailure(f"tester: test-compile could not run: {e}") from e
+    if result["exit_code"] == 0:
+        return []
+    output = (result["stdout"] + result["stderr"])[-4000:]
+    return [Finding("app/pom.xml", TEST_COMPILE_FAILED, f"test-compile failed (exit {result['exit_code']})", output)]
+
+
+def rejection_message(findings):
+    lines = ["You are not done. Fix these problems with the tools provided, then answer again:"]
+    lines += [f"- {f.path}: {f.detail}" for f in findings]
+    lines += [f.output for f in findings if f.output]
+    return "\n".join(lines)
 
 
 def msg_to_dict(msg):
@@ -176,15 +220,24 @@ def msg_to_dict(msg):
     return {"role": msg.get("role"), "content": msg.get("content"), "tool_calls": msg.get("tool_calls")}
 
 
-def run(system_prompt, model_args, repo_root, deadline, max_turns=MAX_TURNS):
+def limit_reached(reason, pending, transcript, counts):
+    if pending:
+        return TestsIncomplete(pending, transcript, counts)
+    return InfraFailure(reason)
+
+
+def run(system_prompt, model_args, repo_root, deadline, max_turns=MAX_TURNS, completion_check=None):
     """Drive the tool loop. Returns (final_text, transcript, counts); raises InfraFailure."""
     import litellm
     messages = [{"role": "system", "content": system_prompt}, {"role": "user", "content": BEGIN_MESSAGE}]
     transcript = list(messages)
-    counts = {"turns": 0, "tool_calls": 0, "files_written": 0, "mvn_runs": 0}
+    counts = {"turns": 0, "tool_calls": 0, "files_written": 0, "mvn_runs": 0, "completion_rejections": 0,
+              "own_file_rewrites": 0}
+    written, pending = set(), []
     for _ in range(max_turns):
         if time.monotonic() > deadline:
-            raise InfraFailure("tester: wall-clock limit reached before the model finished")
+            raise limit_reached("tester: wall-clock limit reached before the model finished",
+                                pending, transcript, counts)
         counts["turns"] += 1
         # _skip_mcp_handler: litellm.completion() otherwise always imports its MCP handler when
         # tools is non-empty, even though we only use plain OpenAI-style function tools, no MCP -
@@ -198,25 +251,38 @@ def run(system_prompt, model_args, repo_root, deadline, max_turns=MAX_TURNS):
         transcript.append(msg)
         calls = msg.get("tool_calls") or []
         if not calls:
-            return msg.get("content") or "", transcript, counts
+            try:
+                pending = completion_check(repo_root, written) if completion_check else []
+            except OSError as e:
+                raise InfraFailure(f"tester: completion check could not run: {type(e).__name__}") from e
+            if not pending:
+                return msg.get("content") or "", transcript, counts
+            counts["completion_rejections"] += 1
+            feedback = {"role": "user", "content": rejection_message(pending)}
+            messages.append(feedback)
+            transcript.append(feedback)
+            continue
         for call in calls:
             counts["tool_calls"] += 1
             name = call["function"]["name"] if isinstance(call, dict) else call.function.name
             raw_args = call["function"]["arguments"] if isinstance(call, dict) else call.function.arguments
             call_id = call["id"] if isinstance(call, dict) else call.id
             try:
-                result = call_tool(repo_root, name, json.loads(raw_args or "{}"))
+                args = json.loads(raw_args or "{}")
+                result = call_tool(repo_root, name, args, written)
                 if name == "write_file":
                     counts["files_written"] += 1
+                    counts["own_file_rewrites"] += args["path"] in written
+                    written.add(args["path"])
                 if name == "run_mvn":
                     counts["mvn_runs"] += 1
                 content = result if isinstance(result, str) else json.dumps(result)
-            except (ToolError, json.JSONDecodeError, TypeError) as e:
+            except (ToolError, json.JSONDecodeError, TypeError, OSError, UnicodeError) as e:
                 content = json.dumps({"error": str(e)})
             tool_msg = {"role": "tool", "tool_call_id": call_id, "content": content}
             messages.append(tool_msg)
             transcript.append({**tool_msg, "tool_name": name})
-    raise InfraFailure(f"tester: no result after {max_turns} turns")
+    raise limit_reached(f"tester: no result after {max_turns} turns", pending, transcript, counts)
 
 
 def load_key_file(key_file, secret_name):
@@ -260,14 +326,19 @@ def main(argv=None):
     deadline = time.monotonic() + max_minutes * 60
     status, final_text, transcript, counts = "success", "", [], {}
     try:
-        final_text, transcript, counts = run(system_prompt, model_args, repo_root, deadline)
+        final_text, transcript, counts = run(system_prompt, model_args, repo_root, deadline,
+                                             completion_check=CompletionCheck())
+    except TestsIncomplete as e:
+        status, final_text, transcript, counts = "tests-incomplete", str(e), e.transcript, e.counts
     except InfraFailure as e:
         status, final_text = "infra-failure", str(e)
         print(f"tester: infra-failure: {type(e.__cause__ or e).__name__}")
 
     pathlib.Path(a.out).write_text(json.dumps({"final_text": final_text, "transcript": transcript}, indent=2))
     print(f"tester: turns={counts.get('turns', 0)} tool_calls={counts.get('tool_calls', 0)} "
-          f"files_written={counts.get('files_written', 0)} mvn_runs={counts.get('mvn_runs', 0)}")
+          f"files_written={counts.get('files_written', 0)} mvn_runs={counts.get('mvn_runs', 0)} "
+          f"completion_rejections={counts.get('completion_rejections', 0)} "
+          f"own_file_rewrites={counts.get('own_file_rewrites', 0)}")
     print(f"tester: result={status}")
     return 0 if status == "success" else 1
 
