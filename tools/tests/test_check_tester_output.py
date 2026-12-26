@@ -24,6 +24,11 @@ class HasTestMethodTest(unittest.TestCase):
 
 
 class IsStubTest(unittest.TestCase):
+    def test_an_annotation_inside_a_string_does_not_count(self):
+        for source in ('class A { String s = "@Test void a() {}"; }', 'class A { String s = """\n@Test\n"""; }'):
+            self.assertFalse(cto.has_test_method(source), source)
+        self.assertTrue(cto.has_test_method('class A { String s = "//"; @Test void a() {} }'))
+
     def test_only_the_first_line_counts(self):
         self.assertTrue(cto.is_stub("// factory-test-stub\nclass A {}"))
         self.assertFalse(cto.is_stub("class A {}\n// factory-test-stub"))
