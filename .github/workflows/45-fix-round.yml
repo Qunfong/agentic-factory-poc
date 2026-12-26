@@ -56,11 +56,67 @@ jobs:
           [ "$n" -eq 1 ] || { echo "::error::expected exactly one 'required' job on run $RUN_ID, found $n"; exit 1; }
           if [ "$conclusions" = "failure" ]; then echo "failed=true" >> "$GITHUB_OUTPUT"; else echo "failed=false" >> "$GITHUB_OUTPUT"; echo "required did not fail ($conclusions): no fix round"; fi
 
-  next-round:
+  classify:
+    # F71: log and branch are untrusted data; only the tool from this workflow's own commit runs (ADR-0006).
     needs: [authorize, gate]
+    if: >-
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      needs.gate.outputs.required_failed == 'true' &&
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      startsWith(github.event.workflow_run.head_branch, 'wi-')
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      issues: read
+    outputs:
+      decision: ${{ steps.classify.outputs.decision }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.workflow_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: classify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          [[ "$BRANCH" =~ ^wi-([1-9][0-9]*)$ ]] || { echo "::error::agent branch must be wi-<issue number>"; exit 1; }
+          issue="${BASH_REMATCH[1]}"
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ && "$RUN_ID" =~ ^[1-9][0-9]*$ ]] || { echo "::error::unexpected head sha or run id"; exit 1; }
+          base_sha=$(git merge-base "origin/$DEFAULT_BRANCH" "$HEAD_SHA")
+          jobs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs" --jq '.jobs[] | [.name, .conclusion, .id] | @tsv')
+          job_field() { awk -F'\t' -v name="$1" -v field="$2" '$1 == name { print $field }' <<< "$jobs"; }
+          green=false
+          if [ "$(job_field static 2)" = "success" ] && [ "$(job_field scope 2)" = "success" ]; then green=true; fi
+          job_id=$(job_field build-test 3)
+          [[ "$job_id" =~ ^[1-9][0-9]*$ ]] || { echo "::error::expected exactly one build-test job"; exit 1; }
+          curl -fsSL --max-filesize 20971520 -H "Authorization: Bearer $GH_TOKEN" \
+            -o "$RUNNER_TEMP/build-test.log" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/jobs/$job_id/logs"
+          paths=$(gh issue view "$issue" -R "$GITHUB_REPOSITORY" --json body -q .body | tr -d '\r' | sed -n 's/^Paths: //p' | paste -sd, -)
+          python3 tools/classify_failures.py --log "$RUNNER_TEMP/build-test.log" --base-sha "$base_sha" --head-sha "$HEAD_SHA" \
+            --paths "$paths" --other-jobs-green "$green" --run-id "$RUN_ID" --out "$RUNNER_TEMP/classified"
+          echo "decision=$(cat "$RUNNER_TEMP/classified/decision")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fix-round-comment
+          path: ${{ runner.temp }}/classified/comment.md
+          retention-days: 7
+
+  next-round:
+    needs: [authorize, gate, classify]
     # Only same-repo agent branches: a fork can't name a branch that starts a round.
     if: >-
       github.event.workflow_run.head_repository.full_name == github.repository &&
+      !cancelled() &&
+      needs.authorize.result == 'success' &&
+      needs.gate.result == 'success' &&
       needs.gate.outputs.required_failed == 'true' &&
       github.event.workflow_run.conclusion == 'failure' &&
       github.event.workflow_run.event == 'pull_request' &&
@@ -73,10 +129,27 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       BRANCH: ${{ github.event.workflow_run.head_branch }}
     steps:
+      - if: needs.classify.outputs.decision == 'escalate'
+        uses: actions/download-artifact@v4
+        with:
+          name: fix-round-comment
+          path: ${{ runner.temp }}/classified
       - name: Dispatch next builder round for agent PRs
+        env:
+          DECISION: ${{ needs.classify.outputs.decision }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
           [[ "$BRANCH" =~ ^wi-([1-9][0-9]*)$ ]] || { echo "::error::agent branch must be wi-<issue number>"; exit 1; }
           issue="${BASH_REMATCH[1]}"
+          if [ "$DECISION" = "escalate" ]; then
+            gh issue edit "$issue" -R "$GITHUB_REPOSITORY" --add-label escalated
+            marker="<!-- factory:fix-round-classifier run=$RUN_ID -->"
+            comments=$(gh issue view "$issue" -R "$GITHUB_REPOSITORY" --json comments -q '.comments[].body')
+            if ! grep -qF -- "$marker" <<< "$comments"; then
+              gh issue comment "$issue" -R "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/classified/comment.md"
+            fi
+            exit 0
+          fi
           rounds=$(gh issue view "$issue" -R "$GITHUB_REPOSITORY" --json labels -q '[.labels[].name | select(startswith("round:"))] | length')
           next=$((rounds + 1))
           if [ "$next" -gt 2 ]; then
