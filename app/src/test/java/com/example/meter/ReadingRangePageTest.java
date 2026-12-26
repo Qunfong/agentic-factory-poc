@@ -1,11 +1,14 @@
 package com.example.meter;
 
 import java.time.Instant;
+import java.util.HashSet;
+import java.util.Set;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -16,12 +19,19 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(ReadingController.class)
+@Import(MeterService.class)
 class ReadingRangePageTest {
 
     @Autowired
     MockMvc mvc;
+    @Autowired MeterService meters;
+
+    private final Set<String> registered = new HashSet<>();
 
     private void postReading(String meterId, String takenAt, String kwh) throws Exception {
+        if (registered.add(meterId)) {
+            meters.register(meterId, MeterType.ELECTRICITY);
+        }
         String body = "{\"meterId\":\"" + meterId + "\",\"takenAt\":\"" + takenAt + "\",\"kwh\":" + kwh + "}";
         mvc.perform(post("/readings").contentType(MediaType.APPLICATION_JSON).content(body))
             .andExpect(status().isCreated());

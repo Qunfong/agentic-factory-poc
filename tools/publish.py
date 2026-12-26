@@ -6,11 +6,20 @@ Run with the working tree checked out at --base-sha. Pushing and the PR stay in 
 """
 import argparse, dataclasses, os, pathlib, re, subprocess, sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from check_paths import GLOB_CHARS, unsafe  # noqa: E402
+
 MAX_PATCH_BYTES = 2 * 1024 * 1024
 BRANCH_RE = re.compile(r"^(spec/F[1-9][0-9]*|wi-[1-9][0-9]*|design/D[1-9][0-9]*)$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 BOT = ("factory-bot", "factory-bot@users.noreply.github.com")
 STUB_MARKER = "// factory-test-stub"
+TEST_ROOT = "app/src/test/"
+JAVA_LITERAL_OR_COMMENT_RE = re.compile(
+    r'"""(?:\\.|[^\\])*?"""|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|//[^\n]*|/\*.*?\*/', re.DOTALL)
+TEST_ANNOTATION_RE = re.compile(
+    r"@(?:org\.junit\.jupiter\.api\.Test|org\.junit\.jupiter\.params\.ParameterizedTest|Test|ParameterizedTest)"
+    r"(?![\w.])")
 # Never allowed for the builder, however a work item's own `paths` was written (same places a
 # spec writer may never touch either) - the deny-list check_paths.py itself has no notion of.
 DENIED_PREFIXES = (".github/", "factory/", ".claude/")
@@ -95,6 +104,30 @@ def builder_allowed_paths(paths):
     return allowed
 
 
+def is_blob(rev_path):
+    result = git("cat-file", "-t", rev_path, check=False)
+    return result.returncode == 0 and result.stdout.strip() == "blob"
+
+
+def tester_modifiable_paths(paths, base_sha):
+    return sorted({p for p in paths
+                   if p.startswith(TEST_ROOT) and not unsafe(p) and not any(c in p for c in GLOB_CHARS)
+                   and is_blob(f"{base_sha}:{p}")})
+
+
+def count_test_methods(java_source):
+    return len(TEST_ANNOTATION_RE.findall(JAVA_LITERAL_OR_COMMENT_RE.sub(" ", java_source)))
+
+
+def check_test_method_counts(paths, base_sha):
+    changed = git("diff", "--cached", "--name-only", "-z", "--no-renames", "--diff-filter=M", base_sha).stdout
+    for path in sorted(set(paths) & set(changed.split("\0"))):
+        before = count_test_methods(git("show", f"{base_sha}:{path}").stdout)
+        after = count_test_methods(git("show", f":{path}").stdout)
+        if after < before:
+            raise Rejected(f"test method count for {path} dropped from {before} to {after}")
+
+
 def git(*args, check=True):
     r = subprocess.run(["git", *args], capture_output=True, text=True, encoding="utf-8")
     if check and r.returncode:
@@ -164,11 +197,14 @@ def publish(role_name, issue, round_, base_sha, patch, trusted, tester_model="",
         allowed = builder_allowed_paths(issue_paths or [])
         if allowed is not None:
             role_guard = tuple(x for p in allowed for x in ("--allow", p))
+    modifiable = tester_modifiable_paths(issue_paths or [], base_sha) if role_name == "tester" else []
     guard = subprocess.run([sys.executable, str(pathlib.Path(trusted) / "check_paths.py"),
                             "--base", base_sha, "--expect-head", base_sha,
-                            *(arg.format(**fields) for arg in role_guard)])
+                            *(arg.format(**fields) for arg in role_guard),
+                            *(x for p in modifiable for x in ("--modify-allowed", p))])
     if guard.returncode:
         raise Rejected(f"path guard failed for role {role_name}")
+    check_test_method_counts(modifiable, base_sha)
 
     if role_name == "builder":
         remove_shadowed_stubs()
