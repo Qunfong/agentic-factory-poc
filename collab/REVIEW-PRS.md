@@ -66,4 +66,4 @@ Once that branch is pushed as a PR, `python tools/solo_merge.py <pr> --reason ".
 
 - #81 and #84: `write_file` now refuses any path that passes through a link (commit on `f72-wi1`, merged into `f72-wi2`).
 - #59 has `master` merged in. All eight branches (#81, #84, #82, #85, #86, #87, #59) stack without conflicts: 386 tool tests OK, 32 policy rules, 0 violations.
-- #59 review triage: **real:** a comment body containing `</untrusted-review-feedback>` closes the wrapper early (finding 2). **Not real:** `gh api --paginate` output fails to parse (checked with gh 2.98 over several pages); `$ISSUE` undefined (it is set on the job). Not checked: the label and concurrency findings on `46-feedback.yml` (3, 10, 11).
+- #59 review triage: **real, fixed with a test:** a comment body containing `</untrusted-review-feedback>` closed the wrapper early (finding 2). **Not real:** `gh api --paginate` output fails to parse (checked with gh 2.98 over several pages); `$ISSUE` undefined (it is set on the job). Not checked: the label and concurrency findings on `46-feedback.yml` (3, 10, 11).
