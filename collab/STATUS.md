@@ -57,6 +57,7 @@ Every merge that used the admin bypass and every self-approved production deploy
 | 2026-12-26 | [PR #88](https://github.com/Qunfong/agentic-factory-poc/pull/88) admin merge via `tools/solo_merge.py` | tools/ work items go manual, class E2, red tier; reasons in the record on the PR |
 | 2026-12-26 | [run 51957308815](https://github.com/Qunfong/agentic-factory-poc/actions/runs/51957308815) production, self-approved | release of #92; Qun is the only reviewer; deploy step is an `echo` |
 | 2026-12-26 | [#94](https://github.com/Qunfong/agentic-factory-poc/pull/94) `--admin` squash (`5df0d76`) | E2, red tier: ADR-0022 scenario gate; finding #2 accepted as false positive; reviewers deepseek and openai, grok timed out |
+| 2026-12-26 | [#95](https://github.com/Qunfong/agentic-factory-poc/pull/95) `--admin` squash (`f401b5f`) | E2, red tier: ADR-0023 reviewer swap; #1 false positive, #2 intended, #3 Preview accepted; reviewers openai and deepseek, grok timed out |
 
 ## Setup log (2026-11-11)
 - **factory-bot App.** Created through the manifest flow.
@@ -689,3 +690,11 @@ open the PR. Without the patch `static` is red, because grok's 480 s breaks the 
 - N3: left as is; AC IDs carry the feature number and are validated per feature.
 - N4: added one line to `docs/specs/README.md` asking for the reason in the spec (on `grok-reasoning-effort`).
 - R6 and `required` versus `acceptance` on non-wi PRs: Qun's decision, not taken.
+
+## Review of PR #95, 2026-12-26
+
+- #1 (api-key header): false, the benchmark got answers with a Bearer header. Two models agreeing was not proof.
+- #2 (one attempt also for verifier and merge): intended; a failed merge call falls back to mechanical grouping.
+- #3 (Preview not recorded): fixed, ADR-0023 now says it.
+- #5 (wrapped connect timeout reported as unusable): fixed with a test in `tools/bench_reviewer.py`.
+- A first `static` failure was the live Semgrep ruleset digest; the rerun passed. Vendoring the ruleset would stop this.

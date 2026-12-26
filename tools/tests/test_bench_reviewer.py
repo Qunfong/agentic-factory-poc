@@ -57,6 +57,12 @@ class BenchTest(unittest.TestCase):
         junk = {"choices": [{"message": {"content": "no json"}}]}
         self.assertIn("unusable", b.run_once(("m", None), "s", "u", Sender(junk), 5)["result"])
 
+    def test_a_connect_timeout_wrapped_by_urllib_still_counts_as_a_timeout(self):
+        wrapped = urllib.error.URLError(TimeoutError())
+        self.assertEqual(b.run_once(("m", None), "s", "u", Sender(wrapped), 5)["result"], "timeout")
+        refused = urllib.error.URLError(ConnectionRefusedError("refused"))
+        self.assertIn("unusable", b.run_once(("m", None), "s", "u", Sender(refused), 5)["result"])
+
     def test_the_key_is_only_sent_over_https(self):
         with self.assertRaises(ValueError):
             b.sender("http://example.com/openai/v1", "k")

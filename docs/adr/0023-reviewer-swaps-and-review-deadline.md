@@ -22,6 +22,8 @@ within 600 s; Kimi-K3.1-Pro answered in 61 s.
 ## Consequences
 
 - A model that is slow once is lost for that review; with three reviewers two still answer.
+- Kimi-K3.1-Pro is listed as Preview, which the maintainer accepted when merging. If it is withdrawn, its calls fail,
+  the review completes with the other two, and `infra-failure` labels the PR until `factory/models.yaml` names another.
 - A model outside Azure also needs a secret and a workflow change, on purpose: it sends the diff to a new party.
 - Speed is measured, quality is not: nothing yet shows that a replacement finds what the old reviewer found.
 
