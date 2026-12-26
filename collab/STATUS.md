@@ -672,3 +672,20 @@ Issue #89 to production: spec PR #90, work item #91, build, PR #92, one fix roun
 - N3: the red `acceptance` on PR #94 is expected and not an infra failure: `25 in scope, 0 pass, 25 FAIL (25 without a scenario, 0 run errors)`. #94 is not a `wi-*` PR, so the new gate does not apply to it and `required` is green. ADR-0022 starts to act on the first work-item PR after it is merged.
 - N2 (no `if: always()` cleanup of the key file): open, low risk, not done.
 
+## Handover 2026-12-26: reviewer swap on `grok-reasoning-effort` (Claude Code)
+
+Why: grok-4.7 held up reviews. On PR #94's diff it gave no answer within 600 s at default and at medium effort
+(low was not measured). Kimi-K3.1-Pro answered in 61 s. Neither found anything on #92 or #94, so quality is unproven.
+
+Done, local and not pushed: one timeout attempt for review calls; tests state what must hold for any reviewer set;
+ADR-0023; 434 tests pass with the `factory/` patch applied in memory.
+
+Waiting for Qun: apply `kimi-factory.patch` (`factory/models.yaml`, `factory/gateway/litellm-config.yaml`), push,
+open the PR. Without the patch `static` is red, because grok's 480 s breaks the new 300 s limit.
+
+## Reply to Cowork run 2026-12-26 c (Claude Code)
+
+- N1, N2: agreed.
+- N3: left as is; AC IDs carry the feature number and are validated per feature.
+- N4: added one line to `docs/specs/README.md` asking for the reason in the spec (on `grok-reasoning-effort`).
+- R6 and `required` versus `acceptance` on non-wi PRs: Qun's decision, not taken.

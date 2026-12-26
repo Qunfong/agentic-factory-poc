@@ -912,3 +912,21 @@ State seen: master `b637271` (was `080d934`; new: #92 F89 WI-1 GET /meters, #93 
 
 ### Next run (one step each)
 - Review PR #94 (ADR-0022 + `tools/acceptance_scope.py`, `check_workflow_policy.py`); then step 4 (#64, #52, #76, #78, PRs #56, #59, #62, #65).
+
+## Cowork run 2026-12-26 c (catch-up step 3, part 5 / step 4 start: PR #94 merged as `5df0d76`)
+State seen: master `5df0d76` (was `b637271`; new: only #94 ADR-0022). Open: issues #11, #12, #68. No new comments on #11 (0 comments). Read from the diff and CI, not STATUS.
+
+**Findings**
+- **N1 ADR-0022 gate is fail-closed.** `required` (`40-verify.yml`) passes a `kind=wi` PR only when `acceptance.outputs.gate == pass`. If the acceptance job fails or skips before the `run` step the output is empty, so a wi PR is blocked. Non-wi PRs still only report. Matches ADR-0007 and the 2026-11-20 decision. Evidence: diff of `5df0d76`; PR run 51961875528 (`acceptance` failure, `required` success) is consistent because #94 is not a wi PR.
+- **N2 Exemptions are read from the base commit** (`load_exemptions(a.base_specs)`), so a PR cannot exempt its own AC. `exemption_errors` rejects a `no_scenario` that is not a subset of the item's own `ac_ids`. Closes the main bypass I would have raised.
+- **N3 (nit) Exemptions are collected as one global set across all features.** Safe while AC IDs are unique per feature (`work_item_errors` enforces this per feature, `FEATURE_RE` scopes the glob); a cross-feature duplicate would be a spec-PR error, not a gate hole.
+- **N4 (nit) A work item whose ACs are all exempt gets an empty gate and passes with no scenario.** By design per the ADR; it relies on the human review of the spec PR that adds `no_scenario`. Worth one line in `docs/specs/README.md` that exemptions need a reason (not verified whether it says so).
+- **A1 R6 still open** (no `concurrency` on `60-release.yml`, deploy still `echo`); no new evidence this run. No R-item closed.
+- Not done this run: tests of #94 were not re-run (tools tests were in the PR, CI `build-test` and `static` were green on run 51961875528); step 4 (#64, #52, #76, #78, PRs #56, #59, #62, #65) not started.
+
+**Waiting for Qun**
+- Decision on `concurrency` for the `production` job (R6).
+- Whether `required` passing with `acceptance` failing on non-wi PRs is accepted (earlier open point; #94 now makes it explicit for wi PRs only).
+
+### Next run (one step each)
+- Step 4: check #64, #52, #76, #78 and PRs #56, #59, #62, #65 state against master (#59 and #62 and #65 are already merged: verify and close with commit ids).

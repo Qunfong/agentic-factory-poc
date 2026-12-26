@@ -342,7 +342,7 @@ class ConsensusTest(unittest.TestCase):
         self.assertEqual(self.sections(result), [("strong", 3, sorted(THREE))])
         self.assertNotIn("verify", [kind for _, kind in self.asked])
         body = review.render("amber", plan, result, "a" * 40)
-        self.assertIn("Agreement: 3/3: deepseek, openai, moonshot", body)
+        self.assertIn("Agreement: 3/3: deepseek, moonshot, openai", body)
         self.assertEqual(review.labels_for(plan, result), [])
 
     def test_two_of_three_is_strong(self):
@@ -424,7 +424,7 @@ class ConsensusTest(unittest.TestCase):
             self.asked = []
             plan, result = self.run_review({"deepseek": bad, "openai": [finding()], "moonshot": [finding(line=11)]})
             self.assertEqual(result.answered, ["openai", "moonshot"], msg=bad)
-            self.assertEqual(self.sections(result), [("strong", 2, ["openai", "moonshot"])], msg=bad)
+            self.assertEqual(self.sections(result), [("strong", 2, ["moonshot", "openai"])], msg=bad)
             self.assertIn(review.INFRA_FAILURE, review.labels_for(plan, result))
             row = next(c for c in result.calls if c["family"] == "deepseek")
             self.assertTrue(row["result"].startswith("infra-failure: openai/DeepSeek-V4.1-Flash-1017 returned"), msg=bad)
@@ -560,7 +560,7 @@ class Timeout(Exception):
 
 
 class OutageTest(unittest.TestCase):
-    """Brief 020: DeepSeek is rate-limited or times out on every call; the review completes with gpt-5 and Grok."""
+    """Brief 020: DeepSeek is rate-limited or times out on every call; the review completes with the other two."""
 
     DEEPSEEK = "openai/DeepSeek-V4.1-Flash-1017"
 
@@ -626,14 +626,14 @@ class OutageTest(unittest.TestCase):
         tried, timeouts, merged, body, labelled, out, record = self.deepseek_down(exc)
         error = f"{type(exc).__name__} from {self.DEEPSEEK} after {attempts} attempts"
         self.assertEqual(tried.count(self.DEEPSEEK), attempts)
-        self.assertEqual(timeouts, {self.DEEPSEEK: 180, "azure/gpt-5": 180, "openai/Kimi-K3.1-Pro": 480})
+        self.assertEqual(timeouts, {self.DEEPSEEK: 180, "azure/gpt-5": 180, "openai/Kimi-K3.1-Pro": 240})
         self.assertIn(f"| reviewer | deepseek | `{self.DEEPSEEK}` | infra-failure: {error} |", body)
         self.assertIn(f"Label `infra-failure`: reviewer deepseek: infra-failure: {error}", body)
         self.assertEqual(merged, ["azure/gpt-5"])
         self.assertNotIn(review.MECHANICAL, body)
         self.assertNotIn("Review incomplete", body)
         self.assertIn("**#1 · major · `A.java:10` · bug", body)
-        self.assertIn("Agreement: 2/3: openai, moonshot", body)
+        self.assertIn("Agreement: 2/3: moonshot, openai", body)
         self.assertEqual(body.split("#### Verified")[1].split("<details>")[0].count("Verifier: "), 2)
         self.assertEqual(labelled, [review.INFRA_FAILURE])
         self.assertIn(error, out)
@@ -644,7 +644,7 @@ class OutageTest(unittest.TestCase):
         self.assert_completes_with_the_other_two(RateLimitError("429 too many requests"), review.ATTEMPTS)
 
     def test_deepseek_timing_out_on_every_call_still_completes_with_the_other_two(self):
-        self.assert_completes_with_the_other_two(Timeout("timed out"), review.TIMEOUT_ATTEMPTS)
+        self.assert_completes_with_the_other_two(Timeout("timed out"), review.REVIEW_TIMEOUT_ATTEMPTS)
 
 
 if __name__ == "__main__":
