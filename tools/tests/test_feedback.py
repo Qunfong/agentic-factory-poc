@@ -38,5 +38,13 @@ class FeedbackTest(unittest.TestCase):
         self.assertEqual(feedback.render([]), "")
 
 
+class FixRoundConcurrencyTest(unittest.TestCase):
+    def test_two_label_events_on_one_pr_run_one_after_the_other(self):
+        root = pathlib.Path(__file__).resolve().parents[2]
+        workflow = (root / ".github/workflows/46-feedback.yml").read_text(encoding="utf-8")
+        self.assertIn("concurrency:\n  group: factory-fix-${{ github.event.pull_request.number }}\n"
+                      "  cancel-in-progress: false\n", workflow.replace("\r\n", "\n"))
+
+
 if __name__ == "__main__":
     unittest.main()
