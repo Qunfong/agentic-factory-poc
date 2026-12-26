@@ -17,6 +17,7 @@ FLAGS = {"sh": ["--org", OWNER, "--repo", REPO, "--po-logins", OWNER, "--release
                  "-Apply"]}
 LABELS = ["feature", "gate:intent-approved", "spec", "work-item", "queued", "blocked", "agent", "escalated",
           "tier:green", "tier:amber", "tier:red", "round:1", "round:2", "factory:builder-failed",
+          "factory:tester-failed",
           "needs-human-review", "infra-failure"]
 RULESET_LOOKUP = {"sh": ["--paginate", "--jq"], "ps1": ["--paginate", "--slurp"]}
 CORE, REVIEW = "factory-default-branch", "factory-default-branch-review"

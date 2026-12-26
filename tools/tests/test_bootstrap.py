@@ -165,7 +165,8 @@ class BootstrapDryRun(unittest.TestCase):
             with self.subTest(shell=name):
                 self.assertEqual(rc, 0, err)
                 for label, desc in (("needs-human-review", "a person must review"), ("infra-failure", "never a pass"),
-                                    ("factory:builder-failed", "branch holds tests only")):
+                                    ("factory:builder-failed", "branch holds tests only"),
+                                    ("factory:tester-failed", "Tester output rejected before the builder")):
                     line = next(l for l in out.splitlines() if l.startswith(f"+ gh label create {label} "))
                     self.assertIn(desc, line)
                 self.assertIn(f"+ gh variable set AZURE_OPENAI_ENDPOINT --repo {REPO} --body {endpoint}\n", out)

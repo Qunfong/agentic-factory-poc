@@ -95,6 +95,14 @@ class PolicyTest(unittest.TestCase):
                          "checkout must use the App token", "references github.token"):
             self.assertIn(expected, found)
 
+    def test_a_maven_job_cannot_reach_a_credential_by_another_spelling(self):
+        job = {"permissions": {}, "steps": [{"run": "mvn -q test-compile"}]}
+        self.assertTrue(policy.holds_no_credential(job, {}))
+        for value in ("${{ secrets['X'] }}", "${{ toJSON(secrets) }}", "${{ github['token'] }}",
+                      "${{ github . token }}", "${{ toJSON(github) }}"):
+            self.assertFalse(policy.holds_no_credential({**job, "env": {"V": value}}, {}), value)
+            self.assertFalse(policy.holds_no_credential(job, {"V": value}), value)
+
     def test_callers_may_not_inherit_secrets(self):
         wf = {**NEW, "10-spec.yml": {"jobs": {"publish": {"uses": policy.PUBLISH_REF, "secrets": "inherit",
                                                           "with": {"client_id": "${{ vars.FACTORY_APP_CLIENT_ID }}"}}}}}
