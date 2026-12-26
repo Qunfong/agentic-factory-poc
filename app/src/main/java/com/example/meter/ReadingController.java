@@ -25,7 +25,7 @@ public class ReadingController {
     public record Reading(@NotBlank String meterId, @NotNull Instant takenAt,
                           @NotNull @DecimalMin("0") BigDecimal kwh) {}
 
-    /** Total number of stored readings; never negative. */
+    /** Number of stored readings, of all meters or of one meter; never negative. */
     public record ReadingCount(long count) {}
 
     static final String CSV_HEADER = "meterId,timestamp,value";
@@ -65,8 +65,12 @@ public class ReadingController {
     }
 
     @GetMapping("/count")
-    public ReadingCount count() {
-        return new ReadingCount(readings.size());
+    public ReadingCount count(@RequestParam(required = false) String meterId) {
+        if (meterId == null) {
+            return new ReadingCount(readings.size());
+        }
+        meters.find(meterId); // throws MeterNotFoundException (404) for an unregistered meter
+        return new ReadingCount(readings.stream().filter(r -> r.meterId().equals(meterId)).count());
     }
 
     @GetMapping("/export")

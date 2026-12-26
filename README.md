@@ -14,6 +14,7 @@ Run the meter service with `mvn -f app/pom.xml spring-boot:run`. It listens on `
 | `POST /readings` | 201 Created, body echoes the reading | 400: `meterId` blank or missing, `takenAt` missing or not an ISO-8601 instant, `kwh` missing or negative, or unreadable JSON |
 | `GET /readings?meterId={id}` | 200 OK, JSON array of readings (empty if none) | 400: `meterId` parameter missing |
 | `GET /readings/count` | 200 OK, `{"count": n}` | none specific |
+| `GET /readings/count?meterId={id}` | 200 OK, `{"count": n}` for that meter (0 if none) | 404: meter not registered (`/problems/meter-not-found`) |
 | `DELETE /readings?meterId={id}` | 204 No Content, also when the meter has no readings | 400: `meterId` parameter missing |
 
 Register a meter:
