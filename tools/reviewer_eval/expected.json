@@ -1,0 +1,6 @@
+[
+  {"id": "check-then-act-race", "file": "app/src/main/java/com/example/meter/ReadingSummaryService.java", "marker": "if (labels.containsKey(meterId))"},
+  {"id": "integer-average-and-empty-division", "file": "app/src/main/java/com/example/meter/ReadingSummaryService.java", "marker": "return total / all.size();"},
+  {"id": "page-past-the-end", "file": "app/src/main/java/com/example/meter/ReadingSummaryService.java", "marker": "all.subList(from, from + size)"},
+  {"id": "bounds-not-inclusive", "file": "app/src/main/java/com/example/meter/ReadingSummaryService.java", "marker": "isAfter(from) && sample.takenAt().isBefore(to)"}
+]
