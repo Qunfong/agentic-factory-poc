@@ -50,3 +50,14 @@ No AI review comment on it. Check by hand:
 ## AI review coverage
 
 On #81, #82, #84 and #85 the third reviewer (`openai/grok-4.7`) timed out after 969 s, so only two model families looked. Worth fixing before relying on the review.
+
+## Second AI review (commits a5df6e7 and 3502d2a, 2026-12-26)
+
+`openai/grok-4.7` returned no JSON this time, so again two families. Checked against the code:
+
+- **Real, older than these PRs:** `write_file` does not resolve the parent of a new path, so a symlinked directory or a dangling symlink under `app/src/test` would be followed outside it (#81 finding 2). Worth fixing in a follow-up.
+- **Not real:** "symlinks are not refused for own files" (`resolve_contained` refuses them), "a failed write is counted as own" (the path is added only after success), "stray model arguments crash the loop" (`TypeError` is caught).
+
+## Solo-maintainer merge (ADR-0021, branch `solo-merge`)
+
+Once that branch is pushed as a PR, `python tools/solo_merge.py <pr> --reason "..."` replaces the hand-typed `--admin` commands. It refuses open blocker or major findings until each has `--accept N=REASON`.
