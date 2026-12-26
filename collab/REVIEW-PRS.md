@@ -104,3 +104,29 @@ A push starts a new review. Stop rule: fix real bugs, accept the rest with a rea
 - #59 #3: each fix round receives all maintainer comments again, including answered ones. "Since the last round" needs a definition first.
 - #85 #4: the test-count guard counts annotations, so gutted assertions pass. Known limit; your diff review is the control.
 - #83: `ANSWERS.md` keeps Cowork's wrong claims as history; the correction is in `STATUS.md`.
+
+## Second round 2026-12-26, after PR #87 merged
+
+#87 is merged (`4163047`) through `tools/solo_merge.py`. The other seven branches still squash-stack on the new `master` without conflicts: 397 tool tests OK (10 skipped), 32 policy rules, 0 violations. Simulated locally.
+
+### Fixed
+
+| PR | Finding | Problem | Fix |
+|---|---|---|---|
+| #81 | from #84 #7 | a test-compile timeout went to the model as a compile error | `b32805a`, test import `c4c89bc`: infra failure |
+| #84 | #10 | `secrets['X']`, `toJSON(secrets)`, `github['token']` and a workflow-level `env` passed the no-credential rule | `850e426`, second caller `3e50d02` |
+
+`b32805a` and `850e426` were committed with red tests (a pipe hid the exit code). Both are repaired by the commit that follows them; the PRs squash on merge.
+
+### Not fixed: reasons for `--accept`
+
+| PR | Finding | Reason |
+|---|---|---|
+| #81 | #5/#6 | intended: compile findings are reported together with methodless files, bounded by the deadline |
+| #59 | #1 | false: `gh api --paginate` returns one JSON array (checked, 5 pages, gh 2.98) |
+| #59 | #5 | false: `30 build` has its own concurrency group per issue, a second round is queued |
+| #59 | #2 | fails loudly, starts no duplicate round |
+| #59 | #9, #11 | one open PR per head; the fix-round group now serialises the count |
+| #59 | #10 | open, same as #3 in the first round |
+| #83 | all | Cowork's files keep their history; corrections are in `STATUS.md` |
+
