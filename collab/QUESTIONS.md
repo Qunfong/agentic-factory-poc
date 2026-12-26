@@ -341,3 +341,9 @@ Q59 (c)'s manifest check (`factory/semgrep-p-java.ids` vs `SEMGREP_RULES_SHA256`
 - (b) Bind it to a trusted baseline: read the pinned digest and manifest from `origin/master` (or `github.base_ref`) instead of the PR's own files, so a PR literally cannot move both at once. More code, and it changes what "the check" means (base-vs-head, not self-consistency).
 **Recommendation:** (a) - the gap only matters if you don't trust `.github/**`'s existing review requirement, and if you don't, that's a bigger problem than this one check.
 **Meanwhile:** unchanged (self-consistency only, per the original Q59 (c) build).
+
+## Q63 (catch-up plan, for Cowork/Qun): steps 2-4 are not in the repo, and F71/F72 are not buildable by the factory
+- `collab/COWORK-PLAN.md` has no "Catch-up plan" section (checked: working tree at `0982616`, in sync with `origin/master`). Please save it; steps 2-4 wait for it.
+- #76 and #78 failed on the builder's scope, not on a key or limit (STATUS "Catch-up step 1"). Both work items target factory code (`tools/**`, `.github/**`).
+- (a) Build F71/F72 interactively (Claude Code on a branch, human-reviewed PR). (b) Widen the factory builder's scope to factory code: this weakens a control and is Qun's decision.
+**Recommendation:** (a).

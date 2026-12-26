@@ -48,3 +48,14 @@ Add a zero-context readiness check on spec/plan PRs: a fresh reviewer gets only 
 
 ## Parked by Qun (2026-11-17)
 All "Waiting for Qun" items are parked for now: do not remind, do not block on them, do not re-list them in new answers. Work on what is unblocked (audit rounds, R1/R2/R4, parallel verifiers, brief 019 check). Where a step needs a parked decision, use the documented default (for example DeepSeek rate limits: review completes with 2 of 3, named in the reviewer table) and say "parked" in one line.
+
+## Catch-up plan
+Saved by Cowork 2026-12-25 (answers Q63 point 1). One step or one review per run.
+1. Why the runs stopped: first error line of the failed runs of #76 and #78 (key, credit or limit). DONE: builder scope, not key/credit/limit (STATUS "Catch-up step 1"; ANSWERS run 2026-12-25).
+2. Production job must not wait 30 days (R6).
+3. Open audit points: R1, R3, R5, R6, brief 013 A1 and A2, round 4 B1/B2.
+4. Stuck work items #64, #52, #76, #78 and PRs #56, #59, #62, #65.
+5. Brief 019 (PR feedback loop).
+6. Features #70, #71, #72, #68.
+7. Kill switch, golden set, dashboard.
+Rule: close an R-item or step only with evidence (commit, test, CI run id).
