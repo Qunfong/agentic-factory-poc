@@ -149,6 +149,16 @@ class PlanTest(unittest.TestCase):
                 review.completion_args(dict(FAMILIES["deepseek"], timeout_s=bad), ALL)
         self.assertEqual(review.completion_args(dict(FAMILIES["deepseek"], timeout_s=900), ALL)["timeout"], 900)
 
+    def test_reasoning_effort_reaches_the_request_body_only_when_set(self):
+        self.assertNotIn("extra_body", review.completion_args(FAMILIES["xai"], ALL))
+        args = review.completion_args(dict(FAMILIES["xai"], reasoning_effort="low"), ALL)
+        self.assertEqual(args["extra_body"], {"reasoning_effort": "low"})
+
+    def test_an_unknown_reasoning_effort_is_refused(self):
+        for bad in ("none", "LOW", "", 1, None):
+            with self.assertRaisesRegex(ValueError, "reasoning_effort", msg=bad):
+                review.completion_args(dict(FAMILIES["xai"], reasoning_effort=bad), ALL)
+
     def test_placeholder_or_preview_model_is_refused(self):
         for model in ("openai/<pin: x>", "openai/DeepSeek-V4-Flash-preview"):
             with self.assertRaises(ValueError):

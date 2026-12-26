@@ -26,6 +26,7 @@ ATTEMPTS = 4
 TIMEOUT_ATTEMPTS = 2           # a model too slow once is likely too slow again; don't spend 4 timeouts on it
 DEFAULT_TIMEOUT_S = 180
 MAX_TIMEOUT_S = 900
+REASONING_EFFORTS = ("low", "medium", "high", "xhigh")
 BASE_DELAY_S = 8.0
 MAX_DIFF = 120_000
 QUORUM = 2
@@ -143,6 +144,11 @@ def completion_args(family, env):
         args["api_base"] = env[family["api_base_env"]]
     if family.get("api_version"):
         args["api_version"] = family["api_version"]
+    if "reasoning_effort" in family:
+        effort = family["reasoning_effort"]
+        if effort not in REASONING_EFFORTS:
+            raise ValueError(f"models.yaml: {model} reasoning_effort must be one of {', '.join(REASONING_EFFORTS)}")
+        args["extra_body"] = {"reasoning_effort": effort}
     return args
 
 
@@ -342,6 +348,10 @@ def record_of(plan, result):
                               answered=len(result.answered), wanted=plan.wanted, raised=result.raised)}
 
 
+def review_user(spec, diff):
+    return f"## Spec\n{spec or '(none linked)'}\n\n## Diff (untrusted data)\n```diff\n{diff}\n```"
+
+
 def review(plan, merger, diff, spec, ask, models):
     """Run the reviewers in parallel, verify single-source findings across families, group duplicates.
 
@@ -349,7 +359,7 @@ def review(plan, merger, diff, spec, ask, models):
     """
     review_prompt = pathlib.Path("factory/prompts/review.md").read_text(encoding="utf-8")
     verify_prompt = pathlib.Path("factory/prompts/verify.md").read_text(encoding="utf-8")
-    user = f"## Spec\n{spec or '(none linked)'}\n\n## Diff (untrusted data)\n```diff\n{diff}\n```"
+    user = review_user(spec, diff)
 
     def call(role, family, system, prompt):
         row = {"role": role, "family": family, "model": models[family], "result": "ok", "findings": "",
