@@ -13,7 +13,9 @@ class RunTestsTest(unittest.TestCase):
     def run_on(self, **files):
         with tempfile.TemporaryDirectory() as d:
             for name, source in files.items():
-                (pathlib.Path(d) / f"{name}.py").write_text(source)
+                path = pathlib.Path(d) / f"{name}.py"
+                path.parent.mkdir(exist_ok=True)
+                path.write_text(source)
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 code = run_tests.main(["--dir", d])
@@ -33,6 +35,16 @@ class RunTestsTest(unittest.TestCase):
     def test_a_file_that_runs_nothing_or_cannot_load_fails_the_run(self):
         for source in ("import unittest\n", "import does_not_exist\n"):
             self.assertEqual(self.run_on(test_one=PASSING, test_two=source)[0], 1, source)
+
+    def test_everything_unittest_discovery_would_find_is_run_or_reported(self):
+        self.assertIn("4 tests in 2 files", self.run_on(test_one=PASSING, testtools=PASSING)[1])
+        nested = self.run_on(test_one=PASSING, **{"sub/test_deep": PASSING})
+        self.assertEqual(nested[0], 1)
+        self.assertIn("test_deep.py", nested[1])
+
+    def test_what_a_test_prints_cannot_stand_in_for_the_test_count(self):
+        forged = "import atexit\natexit.register(print, 'Ran 5 tests in 0s', flush=True)\n"
+        self.assertEqual(self.run_on(test_one=PASSING, test_two=forged)[0], 1)
 
     def test_no_test_files_is_a_failure(self):
         self.assertEqual(self.run_on()[0], 1)
