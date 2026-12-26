@@ -164,12 +164,15 @@ def push_and_pr_only_in_publish(workflows):
             for s in steps(job) if PUSH_OR_PR.search(str(s.get("run", "")))]
 
 
-def holds_no_credential(job):
-    text = repr(job)
+CREDENTIAL_REFERENCE = re.compile(
+    r"\bsecrets\b\s*[.\[)]|\bgithub\s*(\.\s*token\b|\[)|toJSON\(\s*github\s*\)|create-github-app-token", re.IGNORECASE)
+
+
+def holds_no_credential(job, workflow_env):
+    text = repr(job) + repr(workflow_env)
     checkouts_persist = any(uses(s, "actions/checkout@") and (s.get("with") or {}).get("persist-credentials") is not False
                             for s in steps(job))
-    return (job.get("permissions") == {} and not checkouts_persist
-            and not any(word in text for word in ("secrets.", "github.token", "create-github-app-token")))
+    return job.get("permissions") == {} and not checkouts_persist and not CREDENTIAL_REFERENCE.search(text)
 
 
 @rule
@@ -178,7 +181,7 @@ def publish_jobs_that_run_maven_hold_no_credential(workflows):
     return [f"{PUBLISH_FILE}:{job_id}: runs maven on agent code, so it needs permissions: {{}}, no secret, "
             f"no token and checkout with persist-credentials: false"
             for _, job_id, job in jobs({PUBLISH_FILE: wf})
-            if any(RUNS_MAVEN.search(str(s.get("run", ""))) for s in steps(job)) and not holds_no_credential(job)]
+            if any(RUNS_MAVEN.search(str(s.get("run", ""))) for s in steps(job)) and not holds_no_credential(job, wf.get("env") or {})]
 
 
 @rule
