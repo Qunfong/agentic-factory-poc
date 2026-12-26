@@ -1,0 +1,13 @@
+[
+  {
+    "id": "WI-1",
+    "title": "GET /readings/count?meterId= counts one registered meter's readings (0 if none, 404 if unregistered); no meterId keeps the total",
+    "ac_ids": ["AC-F100-1", "AC-F100-2", "AC-F100-3", "AC-F100-4"],
+    "paths": [
+      "app/src/main/java/com/example/meter/ReadingController.java",
+      "app/src/test/java/com/example/meter/ReadingCountByMeterTest.java",
+      "README.md"
+    ],
+    "depends_on": []
+  }
+]
