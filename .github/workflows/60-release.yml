@@ -19,6 +19,13 @@ jobs:
       contents: read
       pull-requests: read
     steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0, persist-credentials: false}
+      - name: "Merge-record check - no admin bypass without a record (ADR-0021)"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FACTORY_BOT_LOGIN: ${{ vars.FACTORY_BOT_LOGIN }}
+        run: python3 tools/check_merge_records.py --repo "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA"
       - name: "Release record"
         env:
           GH_TOKEN: ${{ github.token }}
@@ -36,6 +43,7 @@ jobs:
           path: release-record.json
           retention-days: 7
   build:
+    needs: release-record
     runs-on: ubuntu-latest
     permissions:
       contents: read

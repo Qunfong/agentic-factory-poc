@@ -10,14 +10,17 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 @WebMvcTest(ReadingController.class)
+@Import(MeterService.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.BEFORE_EACH_TEST_METHOD)
 class ReadingExportTest {
     @Autowired MockMvc mvc;
+    @Autowired MeterService meters;
 
     @Test
     @DisplayName("AC-F36-1: GET /readings/export returns 200, Content-Type compatible with text/csv; first line is exactly meterId,timestamp,value followed by CRLF")
@@ -46,6 +49,8 @@ class ReadingExportTest {
     @Test
     @DisplayName("AC-F36-2: After posting readings, export lists all meters in storage order; value uses toPlainString (e.g. 1E+3 -> 1000); each line ends with CRLF")
     void ac_f36_2_exports_posted_readings_in_order_with_plain_decimal_values() throws Exception {
+        meters.register("m-f36-1", MeterType.ELECTRICITY);
+        meters.register("m-f36-2", MeterType.ELECTRICITY);
         // Arrange: post three readings (two meters) in a known order; include scientific notation
         mvc.perform(post("/readings").contentType("application/json")
                 .content("{\"meterId\":\"m-f36-1\",\"takenAt\":\"2026-01-01T00:00:00Z\",\"kwh\":12.5}"))
@@ -78,6 +83,8 @@ class ReadingExportTest {
     @Test
     @DisplayName("AC-F36-2: Readings removed by DELETE no longer appear in export; others remain")
     void ac_f36_2_deleted_meter_readings_are_absent() throws Exception {
+        meters.register("m_del", MeterType.ELECTRICITY);
+        meters.register("m_keep", MeterType.ELECTRICITY);
         // Arrange: post readings for two meters; delete one
         mvc.perform(post("/readings").contentType("application/json")
                 .content("{\"meterId\":\"m_del\",\"takenAt\":\"2026-01-01T00:00:00Z\",\"kwh\":1}"))
@@ -113,6 +120,9 @@ class ReadingExportTest {
     @Test
     @DisplayName("AC-F36-3: meterId containing comma or double quote is RFC 4180 quoted with inner quotes doubled; plain meterId remains unquoted")
     void ac_f36_3_quotes_meter_ids_with_commas_and_double_quotes() throws Exception {
+        meters.register("a,b", MeterType.ELECTRICITY);
+        meters.register("say \"hi\"", MeterType.ELECTRICITY);
+        meters.register("m-f36-1", MeterType.ELECTRICITY);
         // Arrange: post meters with special characters and one plain
         mvc.perform(post("/readings").contentType("application/json")
                 .content("{\"meterId\":\"a,b\",\"takenAt\":\"2026-01-01T00:00:00Z\",\"kwh\":3}"))
