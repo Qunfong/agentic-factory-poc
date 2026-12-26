@@ -34,7 +34,7 @@ jobs:
         run: python3 tools/load_skills.py --check
       - name: Unit tests for tools/* (Audit round 2, A1 - these guard the path/tier/permission checks and were never run in CI before this)
         timeout-minutes: 5
-        run: python3 -m unittest discover -s tools/tests -v
+        run: python3 tools/run_tests.py -v
       - name: shellcheck for actionlint (pinned release, sha256 from the GitHub release asset digest, Q13)
         env:
           SHELLCHECK_VERSION: 0.11.0
