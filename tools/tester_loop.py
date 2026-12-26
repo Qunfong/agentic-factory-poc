@@ -96,15 +96,23 @@ def resolve_contained(repo_root, path):
     return real
 
 
+def passes_through_link(repo_root, path):
+    root = repo_root.resolve()
+    try:
+        return (root / path).resolve() != root / path
+    except (OSError, RuntimeError):
+        return True
+
+
 def validate_write_path(repo_root, path, own=frozenset()):
     reason = unsafe(path)
     if reason:
         return f"bad path {path!r}: {reason}"
     if not WRITE_GLOB.matches(path):
         return f"write outside app/src/test/**: {path!r}"
-    if path in own:
-        resolve_contained(repo_root, path)
-    elif (repo_root / path).exists():
+    if passes_through_link(repo_root, path):
+        return f"refuses a path through a link: {path!r}"
+    if path not in own and (repo_root / path).exists():
         return f"refuses to overwrite an existing file: {path!r}"
     return None
 
