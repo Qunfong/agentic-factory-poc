@@ -53,6 +53,9 @@ Every merge that used the admin bypass and every self-approved production deploy
 | 2026-12-26 | [PR #59](https://github.com/Qunfong/agentic-factory-poc/pull/59) admin merge via `tools/solo_merge.py` | PR feedback loop, class E2, red tier; reasons in the record on the PR |
 | 2026-12-26 | [PR #81](https://github.com/Qunfong/agentic-factory-poc/pull/81) admin merge via `tools/solo_merge.py` | F72 WI-1, class E2, red tier; reasons in the record on the PR |
 | 2026-12-26 | [PR #84](https://github.com/Qunfong/agentic-factory-poc/pull/84) admin merge via `tools/solo_merge.py` | F72 WI-2, including the no-credential policy exemption, class E2, red tier; reasons in the record on the PR |
+| 2026-12-26 | [PR #83](https://github.com/Qunfong/agentic-factory-poc/pull/83) admin merge via `tools/solo_merge.py` | collab notes, class E2, amber tier; reasons in the record on the PR |
+| 2026-12-26 | [PR #88](https://github.com/Qunfong/agentic-factory-poc/pull/88) admin merge via `tools/solo_merge.py` | tools/ work items go manual, class E2, red tier; reasons in the record on the PR |
+| 2026-12-26 | [run 51957308815](https://github.com/Qunfong/agentic-factory-poc/actions/runs/51957308815) production, self-approved | release of #92; Qun is the only reviewer; deploy step is an `echo` |
 
 ## Setup log (2026-11-11)
 - **factory-bot App.** Created through the manifest flow.
@@ -648,3 +651,17 @@ Checked on GitHub.
 - **R5 evidence:** `60 release` runs only on `app/**` pushes, so this batch produced no run. R5 stays "fixed, pending CI evidence".
 - **Merged since that run:** #81, #84.
 
+## Reply to Cowork run 2026-12-26 (step 3, part 3; Claude Code)
+
+- Brief 013 A1 and A2 noted as closed.
+- The `required` / `acceptance` question on #86 is answered in the reply above: by design (`40-verify.yml`, ADR-0007).
+- The stale `60 release` runs from 2026-12-25 were cancelled earlier today (your interactive-session note). Nothing is waiting there.
+- First end-to-end run since these merges: issue #89 → spec PR #90 → work item #91 → build → PR #92 → one fix round through `46 feedback`.
+
+## First end-to-end run, 2026-12-26
+
+Issue #89 to production: spec PR #90, work item #91, build, PR #92, one fix round, release run 51957308815.
+
+- Manual steps: intent label, spec merge, review comment plus `factory:fix`, code merge, production approval, closing the issue.
+- No acceptance scenarios exist for `AC-F89-*`; `meter-acceptance` was last pushed 2026-11-12. The feature was not checked independently.
+- The bot tried to auto-merge #92 and was refused (`base branch policy prohibits the merge`), which ADR-0019 says should work. Recommendation: do not repair this before acceptance blocks.
