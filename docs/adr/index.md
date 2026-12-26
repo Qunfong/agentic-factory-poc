@@ -24,5 +24,6 @@ Factory decisions (0002 and up) are written by the Cowork design session from `c
 | 0018 | [A design-idea tier, one level above a feature, feeds the same pipeline](0018-design-idea-tier.md) | Accepted | 08-design, `tools/publish.py`, `tools/decompose.py`, 12-decompose |
 | 0019 | [Work-item PRs merge themselves once a complete review passes](0019-auto-merge-work-items.md) | Accepted - ruleset bypass actor applied 2026-11-24 | `publish.yml`, `50-review.yml`, rulesets |
 | 0020 | [The builder's path guard follows its own work item's `paths`, not a fixed `app/src/main/**`](0020-builder-guard-follows-work-item-paths.md) | Accepted | `tools/publish.py`, `publish.yml` |
+| 0021 | [A solo maintainer uses the review bypass only through `tools/solo_merge.py`, and every use is recorded and checked](0021-solo-maintainer-merge-exception.md) | Proposed | `tools/solo_merge.py`, 60-release |
 
 Proposed ADRs from the spec writer arrive as `proposed-*.md` in a spec PR; the tech lead accepts them at the plan gate.
