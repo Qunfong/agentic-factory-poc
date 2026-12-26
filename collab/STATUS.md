@@ -600,3 +600,11 @@ Step 5 is not started (Qun: stop after step 4).
 4. Then: #59, rebuild #11 (PR #56), plan step 6 and 7, acceptance scenarios (none exist), R3, R4, R6, the `openai/grok-4.7` reviewer (`factory/**`, Qun).
 
 Not proven live: every change in the open PRs, including `tools/solo_merge.py`.
+
+## Idea from Qun (2026-12-26, not built): an approver role that Qun assigns
+
+Only people with an approver role can give an approval that counts; Qun names them.
+
+- Fits what exists: add a role such as `merge-approval` to the `GATE_ROLES` repo variable (only a repo admin can change it) and have `tools/check_merge_records.py` count an approval only from those logins, instead of any owner, member or collaborator.
+- For the ruleset to accept the same people, they also need write access and a `CODEOWNERS` entry; keep the two lists from drifting (one check that compares them).
+- It does not remove the solo exception by itself: an author can never approve their own PR. It does once a second person holds the role; that is the "revisit when" of ADR-0021 and ADR-0017.
