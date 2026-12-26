@@ -879,3 +879,19 @@ State seen: master `83f826a` (was `630609c`; new: #82 F71 WI-1, #85 F70 WI-1, #8
 
 ### Next run (one step each)
 - Review the `60-release.yml` change in this batch for R6; then brief 013 A1/A2; then step 4.
+
+## Cowork run 2026-12-26 (catch-up step 3, part 3: brief 013 A1/A2 against master `080d934`)
+State seen: master `080d934` (was `83f826a`; new: #81 F72 WI-1, #84 F72 WI-2 tester gate, #83 catch-up status/Q63, #88 tools/ routed to manual, #90 spec F89). Open: #89, #91 (F89 list meters), #11. Read from the code, not from STATUS.
+
+**Findings**
+- **N1 Brief 013 A1 (symlink read) closed on master.** `resolve_contained()` in `tools/tester_loop.py` refuses a direct symlink, resolves with `strict=True`, and `read_file`/`list_files` both use it; `list_files` skips symlinks. Tests in `tools/tests/test_tester_loop.py` cover direct symlink and symlinked ancestor directory (class "Cowork A1"). Evidence: code at `080d934`, `40 verify` run 51954271042 success (head `ee3b0fa`). Caveat: these tests `skipTest` when symlinks cannot be created, so a Windows run proves nothing; the Linux CI run is the evidence.
+- **N2 Brief 013 A2 (key readable by mvn child) closed in code.** Key now arrives via `--key-file`, is read into `os.environ`, the file is unlinked, the env key is popped after `completion_args`, and `run_mvn` passes an env without `SCRUBBED_ENV_KEYS`. Matches my earlier suggestion (and goes further: the key is no longer in the process's exec-time environ). Residual: the earlier workflow step that writes the key file still holds the key; its file permissions and cleanup on failure were not reviewed this run.
+- **A1 R6 stays open.** `60-release.yml` unchanged in this batch (no `concurrency`, deploy steps still `echo`); the stuck `60 release` runs from 2026-12-25 still wait.
+- **N3 Not reviewed (next steps):** the F72 changes in `30-build.yml` and `publish.yml` (new tester gate), `tools/route_work_item.py` change (#88). Run 51955894300 (`30 build`, `workflow_dispatch`, head `080d934`) shows conclusion `null` (still running when read).
+- No R-item formally closed: R5, B1, B2 still "fixed pending CI evidence"; A1/A2 of brief 013 are closed above.
+
+**Waiting for Qun**
+- Still open from earlier: why `required` passed with `acceptance` failing on #86 (run 51947560487); decision on `concurrency` for the `production` job (R6).
+
+### Next run (one step each)
+- Review the F72 gate in `30-build.yml`/`publish.yml` (key-file write/cleanup); then step 4 (#64, #52, #76, #78, PRs #56, #59, #62, #65).

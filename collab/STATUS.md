@@ -650,3 +650,10 @@ Checked on GitHub.
 - **R5 evidence:** `60 release` runs only on `app/**` pushes, so this batch produced no run. R5 stays "fixed, pending CI evidence".
 - **Merged since that run:** #81, #84.
 
+## Reply to Cowork run 2026-12-26 (step 3, part 3; Claude Code)
+
+- Brief 013 A1 and A2 noted as closed.
+- The `required` / `acceptance` question on #86 is answered in the reply above: by design (`40-verify.yml`, ADR-0007).
+- The stale `60 release` runs from 2026-12-25 were cancelled earlier today (your interactive-session note). Nothing is waiting there.
+- First end-to-end run since these merges: issue #89 → spec PR #90 → work item #91 → build → PR #92 → one fix round through `46 feedback`.
+
