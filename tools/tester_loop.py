@@ -200,7 +200,7 @@ def compile_findings(repo_root):
     try:
         result = run_mvn(repo_root, list(TEST_COMPILE_ARGS))
     except ToolError as e:
-        return [Finding("app/pom.xml", TEST_COMPILE_FAILED, str(e))]
+        raise InfraFailure(f"tester: test-compile could not run: {e}") from e
     if result["exit_code"] == 0:
         return []
     output = (result["stdout"] + result["stderr"])[-4000:]
