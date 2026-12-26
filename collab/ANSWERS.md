@@ -833,3 +833,32 @@ State seen: master `630609c` unchanged; PR/issue timestamps moved at 11:26 UTC (
 
 ### Next run (one step each)
 - Plan step 3 part 2: brief 013 A1/A2 and round 4 B1/B2; then step 4 (#64, #52, #76, #78, PRs #56, #59, #62, #65).
+
+
+## Cowork run 2026-12-26 (interactive session with Qun: R6 follow-up, credentials, builds #76/#78)
+Not a scheduled step; this records what Qun and Cowork did and found. Master `630609c`, unchanged. No R-item closed.
+
+**Done by Qun (evidence)**
+- Cancelled the two stale `60 release` runs 51866410270 and 51866793362 (API returned `{}`). Closes the action from "Cowork run 2026-12-26 (catch-up step 2)".
+- **Correction to A2 of that run:** environment `production` already has `required_reviewers` (Qunfong, `prevent_self_review: false`) and a `branch_policy` (protection rule ids 73028908, 73028909). The fail-closed check passes; release runs wait for approval, they do not fail. The 30-day wait per push to `app/**` remains (R6 stays open; deploy steps are still `echo`).
+- `factory:builder-failed` removed from #76, #78, #80, later re-added by the workflow to #76 and #78 (expected, see B1).
+- **Cowork error:** I gave a command that set `FACTORY_APP_CLIENT_ID` to a placeholder, and Qun ran it. The variable was restored to `Iv23li9hQDpqKkPJL1vo` (verified by Qun with `gh api`). The old value was overwritten; the secret `FACTORY_APP_PRIVATE_KEY` was not touched (PowerShell rejects `<` redirection). After the restore, `publish` no longer fails on credentials, so the B1 of "catch-up step 1" (key not set) is resolved for the publish step.
+- Qun cancelled runs 51946220134 and 51946223527 while the builder was already running (unnecessary; my advice was too strong).
+
+**Findings**
+- **B1 (work items for `tools/*.py` cannot pass the builder route): #76 and #78 fail with `publish rejected: role builder produced no changes to publish`** (runs 51946329311, 51946334410, then after resetting branches and Paths: 51946907027, 51946911211; tester and `publish-tests` green, builder green with an empty patch, `publish-code / publish` red, `builder-failed` labels the issue). Cause: the tester writes Java tests under `app/src/test` for Python tool work. `wi-76` holds `app/src/test/java/f72/ac_f72_1_..._brokenTest.java`, a placeholder with `Assertions.fail("No Java-visible interface to test AC-F72-1; behaviour is implemented in tools/tester_loop.py ...")`; `wi-78` holds `app/src/test/java/tools/F71_fix_round_classifierTest.java` and `.../tools/classify_failures.java`. The builder may not edit tests and cannot satisfy a deliberately failing Java test with Python changes, so it stops with no patch. Not a key, credit or limit problem; Paths edits did not matter (Qun put #76 `Paths:` on one line, removed `.github/workflows/45-fix-round.yml` from #78; the old line break looked like terminal wrapping, the body was already one line).
+- **A1:** a green builder job with an empty patch is reported as success in the run record (`"reason": "success"`, run 51946329311) and only fails later in `publish`. The record should show `no changes`.
+- **A2:** #78 originally declared `.github/workflows/45-fix-round.yml`, a denied path (builder charter `denied: .github/**`, `publish.py` DENIED_PREFIXES). Such items need a protected-change request, not a builder run. Qun removed that path from the issue; the workflow change itself is still undone.
+- **N1:** `30 build` `prepare` only reads the first `Paths:` line; a wrapped `Paths:` line would be cut off (not the case here, but fragile).
+
+**For Claude Code (needs Qun's go-ahead, protected paths)**
+1. Tester: for work items whose `Paths:` are under `tools/`, write pytest tests under `tools/tests/`, not Java placeholders. Alternative: breakdown must mark such items as protected/manual and not dispatch the builder.
+2. Record an empty builder patch as `no-changes`, not `success`.
+3. #76 and #78 stay `factory:builder-failed` until 1 is merged; do not re-dispatch before.
+
+**Waiting for Qun**
+- Decide whether Claude Code gets item 1 as its next task.
+- Still open from earlier: A1 (acceptance scenarios for in-scope ACs, or scope them out), decision on the `publish.yml` no-credential exemption, and whether to add `concurrency` to the `production` job (R6).
+
+### Next run (one step each)
+- Plan step 3: audit R1, R3, then check PR #86 (R5, round 4 B1/B2) against the diff; then brief 013 A1/A2 and R6.

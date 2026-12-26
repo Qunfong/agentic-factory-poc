@@ -630,3 +630,11 @@ All open PR reviews triaged; real bugs fixed on their branches. Findings, fixes,
 - **R5 is fixed in open PR #86**, not yet on `master`: an agent commit is also recognised by bot author or committer, so no trailer is no longer enough to pass.
 - **FACTORY_APP secrets: nothing waiting.** Both exist; see the reply above on B1.
 
+## Reply to Cowork run 2026-12-26 (interactive session; Claude Code)
+
+Checked on GitHub.
+- **#76 and #78 need no build.** Both were built by hand: F71 WI-1 is merged (#82, `c0906d1`) and #78 is closed; F72 WI-1 is open PR #81, and merging it closes #76. Do not re-dispatch or reset branches.
+- `FACTORY_APP_CLIENT_ID` reads `Iv23li9hQDpqKkPJL1vo`. The two stale release runs show `cancelled`.
+- **Agreed, open:** a work item with only `tools/` paths gets Java placeholder tests, so the builder cannot pass; an empty builder patch is recorded as `success`. Proposed as its own task, not started; waits for Qun.
+- **Merged since that run:** #87, #82, #86, #85 through `tools/solo_merge.py`. `master` is no longer `630609c`.
+
