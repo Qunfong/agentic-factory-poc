@@ -1,4 +1,4 @@
-import contextlib, io, json, os, pathlib, sys, tempfile, time, unittest, unittest.mock, urllib.error
+import contextlib, io, json, os, pathlib, sys, tempfile, time, types, unittest, unittest.mock, urllib.error
 
 TOOLS = pathlib.Path(__file__).resolve().parents[1]
 ROOT = TOOLS.parent
@@ -127,6 +127,31 @@ class HttpErrorTest(unittest.TestCase):
     def test_the_key_is_never_sent_in_clear(self):
         with self.assertRaises(ValueError):
             responses_api.sender("http://x/openai/v1", "responses", "k")
+
+
+class SettingsTest(unittest.TestCase):
+    def settings(self, env, gh_output="", gh_code=0):
+        done = types.SimpleNamespace(stdout=gh_output, returncode=gh_code)
+        with unittest.mock.patch.dict(os.environ, env, clear=True), \
+                unittest.mock.patch("subprocess.run", return_value=done) as gh, \
+                unittest.mock.patch("builtins.input", return_value="https://typed"), \
+                unittest.mock.patch("getpass.getpass", return_value="typed-key"), \
+                contextlib.redirect_stdout(io.StringIO()):
+            return responses_api.settings(), gh
+
+    def test_the_endpoint_comes_from_the_repository_variable(self):
+        (endpoint, key), gh = self.settings({"AZURE_OPENAI_API_KEY": "k"}, "https://repo/openai/v1\n")
+        self.assertEqual((endpoint, key), ("https://repo/openai/v1", "k"))
+        self.assertEqual(gh.call_args.args[0], ["gh", "variable", "get", "AZURE_AI_V1_ENDPOINT"])
+
+    def test_the_environment_wins_and_gh_is_not_asked(self):
+        (endpoint, _), gh = self.settings({"AZURE_AI_V1_ENDPOINT": "https://env", "AZURE_OPENAI_API_KEY": "k"})
+        self.assertEqual(endpoint, "https://env")
+        gh.assert_not_called()
+
+    def test_what_is_not_configured_is_asked(self):
+        (endpoint, key), _ = self.settings({}, gh_code=1)
+        self.assertEqual((endpoint, key), ("https://typed", "typed-key"))
 
 
 class CheckModelTest(unittest.TestCase):

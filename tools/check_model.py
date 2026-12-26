@@ -1,10 +1,11 @@
 """Before putting a model in factory/models.yaml: can it call a tool, and on which API?
 
 Usage: python tools/check_model.py <Azure deployment>
-Asks for AZURE_AI_V1_ENDPOINT and AZURE_OPENAI_API_KEY (hidden) when they are not set.
+The endpoint comes from the environment or the repository variable AZURE_AI_V1_ENDPOINT; the key from
+AZURE_OPENAI_API_KEY or a hidden prompt.
 Review quality is a separate question: tools/bench_reviewer.py --diff-file.
 """
-import argparse, getpass, os, sys, pathlib
+import argparse, sys, pathlib
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import responses_api  # noqa: E402
@@ -42,8 +43,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("deployment")
     a = p.parse_args(argv)
-    endpoint = os.environ.get("AZURE_AI_V1_ENDPOINT") or input("AZURE_AI_V1_ENDPOINT: ").strip()
-    key = os.environ.get("AZURE_OPENAI_API_KEY") or getpass.getpass("AZURE_OPENAI_API_KEY (hidden): ").strip()
+    endpoint, key = responses_api.settings()
     usable = []
     for api in responses_api.APIS:
         works, why = probe(api, endpoint, key, a.deployment)

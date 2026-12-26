@@ -2,8 +2,10 @@
 
 litellm.responses() with tools imports the mcp package unconditionally (1.106.3), so it is not used here.
 """
-import json, urllib.error, urllib.request
+import getpass, json, os, pathlib, subprocess, urllib.error, urllib.request
 
+ENDPOINT_NAME, KEY_NAME = "AZURE_AI_V1_ENDPOINT", "AZURE_OPENAI_API_KEY"
+ROOT = pathlib.Path(__file__).resolve().parents[1]
 APIS = ("chat", "responses")
 ERROR_DETAIL_MAX = 300
 
@@ -27,6 +29,21 @@ def tools_api(family):
         raise ValueError(f"models.yaml: {family['model']}: tools_api responses needs model openai/<deployment> "
                          "and api_base_env naming the v1 endpoint")
     return api
+
+
+def repository_variable(name):
+    try:
+        done = subprocess.run(["gh", "variable", "get", name], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return done.stdout.strip() if done.returncode == 0 else ""
+
+
+def settings():
+    """Endpoint and key for a local run. GitHub secrets cannot be read back, so the key is asked or in the env."""
+    endpoint = os.environ.get(ENDPOINT_NAME) or repository_variable(ENDPOINT_NAME) or input(f"{ENDPOINT_NAME}: ").strip()
+    print(f"endpoint: {base_url(endpoint)}")
+    return endpoint, os.environ.get(KEY_NAME) or getpass.getpass(f"{KEY_NAME} (hidden): ").strip()
 
 
 def base_url(endpoint):

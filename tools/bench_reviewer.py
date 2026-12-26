@@ -9,14 +9,14 @@
 The second form measures quality: the diff holds planted defects, and each line reports how many a
 call caught (same file, within LINE_TOLERANCE lines) and how many findings matched none of them.
 
-A configuration is <Azure deployment>[:<reasoning_effort>]. It calls AZURE_AI_V1_ENDPOINT with
-AZURE_OPENAI_API_KEY and asks for the key when unset. One call per configuration, PR and run, never
+A configuration is <Azure deployment>[:<reasoning_effort>]. The endpoint comes from the environment or
+the repository variable AZURE_AI_V1_ENDPOINT, the key from AZURE_OPENAI_API_KEY or a hidden prompt. One call per configuration, PR and run, never
 retried, so the seconds are what a single attempt costs. Run it from the repository root.
 """
-import argparse, getpass, json, os, pathlib, subprocess, sys, time, urllib.error, urllib.request
+import argparse, json, pathlib, subprocess, sys, time, urllib.error, urllib.request
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from responses_api import base_url  # noqa: E402
+from responses_api import base_url, settings  # noqa: E402
 from review import (MAX_DIFF, REASONING_EFFORTS, InfraFailure, parse_json_object,  # noqa: E402
                     review_user, well_formed)
 
@@ -147,8 +147,7 @@ def main(argv=None):
     if a.expected and (a.pr or not a.diff_file):
         p.error("--expected scores planted defects: give it with --diff-file and without --pr")
     configs = [parse_config(c) for c in a.config]
-    endpoint = os.environ.get("AZURE_AI_V1_ENDPOINT") or input("AZURE_AI_V1_ENDPOINT: ").strip()
-    key = os.environ.get("AZURE_OPENAI_API_KEY") or getpass.getpass("AZURE_OPENAI_API_KEY (hidden): ").strip()
+    endpoint, key = settings()
     send = sender(endpoint, key)
     system = pathlib.Path("factory/prompts/review.md").read_text(encoding="utf-8")
     rows = []
