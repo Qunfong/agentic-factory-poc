@@ -21,6 +21,7 @@ and an oracle written by the same model family can share its mistakes.
 - A draft is refused unless every AC has a tagged test, it compiles, and it stays within `java.net`,
   `java.util`, `java.time` and JUnit.
 - An existing file is never overwritten, the draft is not printed, and `--repo-dir` must be outside this repository.
+- Drafting and running are two calls: `--app-url` runs only a file that already exists, so it can be read first.
 - A person reads it, commits it and pushes it. Nothing is pushed or merged by the tool.
 
 ## Options considered
