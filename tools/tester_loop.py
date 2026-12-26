@@ -251,7 +251,10 @@ def run(system_prompt, model_args, repo_root, deadline, max_turns=MAX_TURNS, com
         transcript.append(msg)
         calls = msg.get("tool_calls") or []
         if not calls:
-            pending = completion_check(repo_root, written) if completion_check else []
+            try:
+                pending = completion_check(repo_root, written) if completion_check else []
+            except OSError as e:
+                raise InfraFailure(f"tester: completion check could not run: {type(e).__name__}") from e
             if not pending:
                 return msg.get("content") or "", transcript, counts
             counts["completion_rejections"] += 1
@@ -274,7 +277,7 @@ def run(system_prompt, model_args, repo_root, deadline, max_turns=MAX_TURNS, com
                 if name == "run_mvn":
                     counts["mvn_runs"] += 1
                 content = result if isinstance(result, str) else json.dumps(result)
-            except (ToolError, json.JSONDecodeError, TypeError) as e:
+            except (ToolError, json.JSONDecodeError, TypeError, OSError, UnicodeError) as e:
                 content = json.dumps({"error": str(e)})
             tool_msg = {"role": "tool", "tool_call_id": call_id, "content": content}
             messages.append(tool_msg)

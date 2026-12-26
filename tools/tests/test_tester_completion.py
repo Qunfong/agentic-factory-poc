@@ -67,6 +67,22 @@ class CompletionLoopTest(unittest.TestCase):
         self.assertEqual((final, counts["completion_rejections"], counts["own_file_rewrites"]), ("repaired", 1, 1))
         self.assertEqual((self.root / PATH).read_text(encoding="utf-8"), repaired)
 
+    def test_a_tool_that_raises_an_os_error_reports_back_to_the_model(self):
+        self.model(write_call("app/src/test/java/a", "x"), write_call("app/src/test/java/a/B.java", "x"),
+                   reply("done"))
+        final, transcript, _ = self.run_loop(lambda root, written: [])
+        self.assertEqual(final, "done")
+        self.assertEqual(sum('"error"' in m["content"] for m in transcript if m["role"] == "tool"), 1)
+
+    def test_a_completion_check_that_cannot_run_is_an_infra_failure(self):
+        self.model(reply("done"))
+
+        def missing_mvn(root, written):
+            raise FileNotFoundError("mvn")
+
+        with self.assertRaises(tester_loop.InfraFailure):
+            self.run_loop(missing_mvn)
+
     def test_the_model_cannot_name_its_own_files(self):
         existing = self.root / PATH
         existing.parent.mkdir(parents=True)

@@ -13,7 +13,7 @@ TEST_FILE_SUFFIX = "Test.java"
 NO_TEST_METHOD = "no-test-method"
 TEST_COMPILE_FAILED = "test-compile-failed"
 LITERAL_OR_COMMENT_RE = re.compile(
-    r'("""(?:\\.|[^\\])*?"""|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\')|//[^\n]*|/\*.*?\*/', re.DOTALL)
+    r'"""(?:\\.|[^\\])*?"""|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|//[^\n]*|/\*.*?\*/', re.DOTALL)
 TEST_ANNOTATION_RE = re.compile(
     r"@(?:org\.junit\.jupiter\.api\.Test|org\.junit\.jupiter\.params\.ParameterizedTest|Test|ParameterizedTest)"
     r"(?![\w.])")
@@ -27,12 +27,12 @@ class Finding:
     output: str = ""
 
 
-def strip_comments(source):
-    return LITERAL_OR_COMMENT_RE.sub(lambda m: m.group(1) or " ", source)
+def strip_literals_and_comments(source):
+    return LITERAL_OR_COMMENT_RE.sub(" ", source)
 
 
 def has_test_method(source):
-    return TEST_ANNOTATION_RE.search(strip_comments(source)) is not None
+    return TEST_ANNOTATION_RE.search(strip_literals_and_comments(source)) is not None
 
 
 def is_stub(source):
