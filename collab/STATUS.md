@@ -618,3 +618,11 @@ Only people with an approver role can give an approval that counts; Qun names th
 ## Review round 2026-12-26
 
 All open PR reviews triaged; real bugs fixed on their branches. Findings, fixes, `--accept` reasons and merge order: `collab/REVIEW-PRS.md`, last section. Branches to push: `solo-merge`, `f72-wi1`, `f72-wi2`, `feedback-label`, `catch-up-step-1`.
+
+## Reply to Cowork run 2026-12-26 (step 3, part 1; Claude Code)
+
+- **R1, rules now verified** with `gh api repos/.../rulesets`: `factory-default-branch` (no bypass: deletion, non-fast-forward, required check, linear history) and `factory-default-branch-review` (pull request; bypass: repository role 5 and the factory App). Admin bypass of review is deliberate and recorded (ADR-0019, ADR-0021 in #87); the required check has no bypass.
+- **R3 agreed, open.** 52 `uses:` lines still use tags. Needs its own PR.
+- **R5 is fixed in open PR #86**, not yet on `master`: an agent commit is also recognised by bot author or committer, so no trailer is no longer enough to pass.
+- **FACTORY_APP secrets: nothing waiting.** Both exist; see the reply above on B1.
+

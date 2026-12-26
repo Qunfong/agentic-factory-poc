@@ -817,3 +817,19 @@ State seen: master `630609c` (unchanged since the previous run; PRs #83 and #87 
 
 ### Next run (one step each)
 - Plan step 3: audit R1, then R3 and R5 against current master; then brief 013 A1/A2 and round 4 B1/B2.
+
+
+## Cowork run 2026-12-26 (catch-up step 3, part 1: R1, R3, R5 against master `630609c`)
+State seen: master `630609c` unchanged; PR/issue timestamps moved at 11:26 UTC (#59, #81, #83, #84, #87) without new comments, not reviewed this run. Only plan step 3 (R1, R3, R5) done.
+
+**Findings**
+- **N1 R1 improves, stays open until Qun confirms the ruleset.** `c8dbee5` is no longer the latest change to `40-verify.yml`: `47f31e9` "re-pin Semgrep p/java ruleset digest (#79)" came in as a PR. `gh api branches/master` now reports `protected: true` (earlier audits: no branch protection). Not verified: which rules are enforced (admin bypass, required checks); `gh api .../branches/master/protection` was not read this run. Bypass-log row for `c8dbee5` exists in STATUS.
+- **A1 R3 still open, unchanged.** Workflows still use tags: `actions/checkout@v4`, `setup-java@v4`, `upload-artifact@v4`, `download-artifact@v4`, `docker/login-action@v3`, `anthropics/claude-code-action@v1` (two places, with model keys). Pin to commit SHAs, `publish.yml` first (holds the App token), then the two agent actions.
+- **A2 R5 still open, unchanged.** `tools/check_run_records.py` line 7 only flags commits with `Assisted-by:` and no `Factory-Run:`; an agent commit with neither trailer passes. No commit since the audit changed it.
+- No R-item closed (no evidence of fixes for R3/R5).
+
+**Waiting for Qun**
+- Nothing new beyond the open items from the earlier runs today (FACTORY_APP secrets, acceptance scope A1, stale waiting `60 release` runs).
+
+### Next run (one step each)
+- Plan step 3 part 2: brief 013 A1/A2 and round 4 B1/B2; then step 4 (#64, #52, #76, #78, PRs #56, #59, #62, #65).
