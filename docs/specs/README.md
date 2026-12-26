@@ -11,3 +11,10 @@ One folder per feature: `F<issue>/spec.md`, `plan.md`, `work-items.json`. Writte
 Verify checks a spec PR (`spec/F<n>`) against these rules and runs no scenarios for it.
 A work-item PR (`wi-<issue>`) runs the scenarios of its own ACs plus those of every work item already merged
 into its base. The ACs come from this folder at the base commit, never from the PR. See `tools/acceptance_scope.py`.
+
+The work item's own scenarios must pass before its PR can merge (ADR-0022), so write them while reviewing the spec PR.
+For an AC that cannot be tested over HTTP, add it to that item in `work-items.json` before merging the spec PR:
+
+```json
+{"id": "WI-1", "ac_ids": ["AC-F35-1", "AC-F35-2"], "no_scenario": ["AC-F35-1"]}
+```

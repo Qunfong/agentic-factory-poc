@@ -46,12 +46,13 @@ NEW = {
                          "secrets": {"FACTORY_APP_PRIVATE_KEY": "${{ secrets.FACTORY_APP_PRIVATE_KEY }}"}}}},
     "40-verify.yml": {"jobs": {
         "build-test": {"steps": [{"uses": "actions/setup-java@v4", "with": {"cache": "maven"}}]},
-        "acceptance": {"needs": ["build-test"], "steps": [
+        "acceptance": {"needs": ["build-test"], "outputs": {"gate": "${{ steps.run.outputs.gate }}"}, "steps": [
             EGRESS, APP_START,
             {"run": "python3 tools/acceptance_run.py run --scope \"$SCOPE\" --log \"$RUNNER_TEMP/private/a.log\""}]},
         "required": {"if": "always()", "needs": ["build-test", "acceptance"], "steps": [
-            {"env": {"B": "${{ needs.build-test.result }}", "A": "${{ needs.acceptance.result }}"},
-             "run": "for r in \"$B\" \"$A\"; do [ \"$r\" = success ] || exit 1; done"}]}}},
+            {"env": {"B": "${{ needs.build-test.result }}", "A": "${{ needs.acceptance.result }}",
+                     "KIND": "${{ needs.scope.outputs.kind }}", "GATE": "${{ needs.acceptance.outputs.gate }}"},
+             "run": "for r in \"$B\" \"$A\"; do [ \"$r\" = success ] || exit 1; done\n" + policy.SCENARIO_GATE}]}}},
     "45-fix-round.yml": {True: {"workflow_run": {"workflows": ["40 verify"]}}, "jobs": {"next-round": {
         "if": policy.SAME_REPO_HEAD + " &&\n  github.event.workflow_run.conclusion == 'failure'",
         "env": {"BRANCH": "${{ github.event.workflow_run.head_branch }}"},
@@ -174,9 +175,19 @@ class PolicyTest(unittest.TestCase):
                       policy.check(self.verify_with(scope={"steps": []})))
         unchecked = dict(req, steps=[{"run": "true"}])
         found = policy.check(self.verify_with(required=unchecked))
-        self.assertEqual(found, ["40-verify.yml:required: does not check needs.acceptance.result",
+        self.assertEqual([f for f in found if "own scenarios" not in f],
+                         ["40-verify.yml:required: does not check needs.acceptance.result",
                                  "40-verify.yml:required: does not check needs.build-test.result"])
         self.assertIn("must run with if: always()", policy.check(self.verify_with(required=dict(req, **{"if": ""})))[0])
+
+    def test_required_must_keep_the_scenario_gate(self):
+        req = NEW["40-verify.yml"]["jobs"]["required"]
+        step = req["steps"][0]
+        dropped = dict(step, run=step["run"].replace(policy.SCENARIO_GATE, ""))
+        other_source = dict(step, env=dict(step["env"], GATE="pass"))
+        for broken in (dropped, other_source):
+            self.assertEqual(policy.check(self.verify_with(required=dict(req, steps=[broken]))),
+                             ["40-verify.yml:required: a work-item PR must fail unless its own scenarios passed"])
 
     def test_verify_without_acceptance_or_required_fails(self):
         bare = {**NEW, "40-verify.yml": {"jobs": {"build-test": {"steps": []}}}}

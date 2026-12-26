@@ -1,12 +1,13 @@
 """Run the hidden acceptance scenarios in scope and print one verdict per AC ID (brief 007, brief 009 item 3).
 
   wait-healthy --url U --timeout S   exit 0 once U answers 2xx, 1 when S seconds pass first
-  run --pom P --scope "AC-F1-1 ..." --app-url U --log L
+  run --pom P --scope "AC-F1-1 ..." --gate "AC-F1-1 ..." --github-output O --app-url U --log L
 
 `run` compiles the scenarios once, then runs surefire once per AC with -Dgroups=<AC>, so a report
 belongs to the tag that selected it. All Maven and scenario output goes to L, which is never printed
 or uploaded: the public log carries only `AC-F1-3: pass|FAIL` lines and counts. It exits 1 unless
-every AC in scope has at least one scenario and all of them passed.
+every AC in scope has at least one scenario and all of them passed. Apart from that exit code it
+writes gate=pass to O when every AC in --gate passed, else gate=fail (ADR-0022).
 """
 import argparse, dataclasses, enum, pathlib, shutil, subprocess, sys, time, urllib.request
 import xml.etree.ElementTree as ET
@@ -71,6 +72,10 @@ def report(verdicts):
     return lines, failed == 0 and bool(verdicts)
 
 
+def gate_passes(verdicts, gated):
+    return all(verdicts.get(ac) is Verdict.PASS for ac in gated)
+
+
 class Maven:
     def __init__(self, pom, app_url, log):
         self.exe = shutil.which("mvn")
@@ -107,6 +112,8 @@ def main(argv=None):
     r.add_argument("--scope", required=True)
     r.add_argument("--app-url", required=True)
     r.add_argument("--log", required=True)
+    r.add_argument("--gate", default="")
+    r.add_argument("--github-output")
     a = p.parse_args(argv)
     if a.cmd == "wait-healthy":
         if wait_healthy(a.url, a.timeout):
@@ -118,8 +125,12 @@ def main(argv=None):
     if not scope:
         print("::error::acceptance: empty scope passed to run")
         return 1
-    lines, ok = report(run_scope(scope, Maven(a.pom, a.app_url, a.log)))
+    verdicts = run_scope(scope, Maven(a.pom, a.app_url, a.log))
+    lines, ok = report(verdicts)
     print("\n".join(lines))
+    if a.github_output:
+        with open(a.github_output, "a", encoding="utf-8") as out:
+            out.write(f"gate={'pass' if gate_passes(verdicts, a.gate.split()) else 'fail'}\n")
     return 0 if ok else 1
 
 

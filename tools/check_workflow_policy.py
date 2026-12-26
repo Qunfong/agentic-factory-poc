@@ -431,6 +431,26 @@ def verify_acceptance_fails_closed(workflows):
     return out
 
 
+SCENARIO_GATE = ('[ "$KIND" != wi ] || [ "$GATE" = pass ] || '
+                 '{ echo "a work-item PR needs a passing scenario for each of its own ACs"; exit 1; }')
+SCENARIO_GATE_ENV = {"KIND": "${{ needs.scope.outputs.kind }}", "GATE": "${{ needs.acceptance.outputs.gate }}"}
+
+
+@rule
+def verify_required_gates_new_scenarios(workflows):
+    if VERIFY_FILE not in workflows:
+        return []
+    req = (workflows[VERIFY_FILE].get("jobs") or {}).get("required")
+    if req is None:
+        return []
+    for step in steps(req):
+        env = step.get("env") or {}
+        lines = [line.strip() for line in str(step.get("run", "")).splitlines()]
+        if SCENARIO_GATE in lines and all(env.get(k) == v for k, v in SCENARIO_GATE_ENV.items()):
+            return []
+    return [f"{VERIFY_FILE}:required: a work-item PR must fail unless its own scenarios passed"]
+
+
 @rule
 def verify_required_needs_every_job(workflows):
     if VERIFY_FILE not in workflows:

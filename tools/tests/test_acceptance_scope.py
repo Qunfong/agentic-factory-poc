@@ -42,7 +42,7 @@ class ScopeTest(unittest.TestCase):
     def test_work_item_runs_its_acs_plus_merged_work_items_and_nothing_unbuilt(self):
         code, out, _ = run("wi-11")
         self.assertEqual(code, 0)
-        self.assertEqual(out.splitlines(), ["kind=wi", "scope=AC-F1-1 AC-F1-2 AC-F1-3"])
+        self.assertEqual(out.splitlines(), ["kind=wi", "scope=AC-F1-1 AC-F1-2 AC-F1-3", "gate=AC-F1-1 AC-F1-2"])
 
     def test_fork_and_non_work_item_merges_do_not_count_as_merged(self):
         code, out, _ = run("wi-11", merged=MERGED_WI2[1:])
@@ -83,6 +83,32 @@ class ScopeTest(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(s.main(["--branch", "wi-1", "--base-specs", ".", "--head-specs", ".",
                                      "--issues", "nope.json", "--merged", "nope.json"]), 1)
+
+
+class GateTest(unittest.TestCase):
+    def exempting(self, *ids):
+        return {"F1": ([dict(F1[0], no_scenario=list(ids))] + F1[1:], SPEC_F1)}
+
+    def test_gate_holds_only_the_work_items_own_acs(self):
+        self.assertEqual(run("wi-13")[1].splitlines()[2], "gate=AC-F1-4")
+
+    def test_exempted_ac_leaves_the_gate_but_stays_in_scope(self):
+        out = run("wi-11", base=self.exempting("AC-F1-2"))[1].splitlines()
+        self.assertEqual(out[1:], ["scope=AC-F1-1 AC-F1-2 AC-F1-3", "gate=AC-F1-1"])
+
+    def test_exemption_in_the_prs_own_specs_is_ignored(self):
+        out = run("wi-11", head=self.exempting("AC-F1-1", "AC-F1-2"))[1].splitlines()
+        self.assertEqual(out[2], "gate=AC-F1-1 AC-F1-2")
+
+    def test_only_work_item_prs_have_a_gate(self):
+        self.assertNotIn("gate=", run("brief-007")[1])
+
+    def test_exemption_of_an_ac_the_work_item_does_not_own_fails(self):
+        for bad in (["AC-F1-3"], "AC-F1-1", [1]):
+            base = {"F1": ([dict(F1[0], no_scenario=bad)] + F1[1:], SPEC_F1)}
+            code, _, err = run("wi-11", base=base)
+            self.assertEqual(code, 1, bad)
+            self.assertIn("no_scenario", err)
 
 
 class SpecPRTest(unittest.TestCase):
