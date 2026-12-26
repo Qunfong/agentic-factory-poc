@@ -1,5 +1,7 @@
 package com.example.meter;
 
+import java.util.Comparator;
+import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import org.springframework.stereotype.Service;
@@ -25,5 +27,10 @@ public class MeterService {
             throw new MeterNotFoundException(id);
         }
         return meter;
+    }
+
+    /** Every registered meter, ordered by id ascending (String natural order). Never null; empty when none. */
+    public List<Meter> findAll() {
+        return meters.values().stream().sorted(Comparator.comparing(Meter::id)).toList();
     }
 }
