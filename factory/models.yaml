@@ -9,11 +9,11 @@ families:
     via: claude-code-action
     secret: CLAUDE_CODE_OAUTH_TOKEN
   openai:
-    # Azure deployment `gpt-5` (gpt-5 2025-08-07, upgrade option NoAutoUpgrade).
-    model: azure/gpt-5
+    # Azure deployment `gpt-6.2-sol` on the v1 endpoint. Function tools only on the Responses API.
+    model: openai/gpt-6.2-sol
     secret: AZURE_OPENAI_API_KEY
-    api_base_env: AZURE_OPENAI_ENDPOINT
-    api_version: "2024-10-21"
+    api_base_env: AZURE_AI_V1_ENDPOINT
+    tools_api: responses
   moonshot:
     # Azure deployment `Kimi-K3.1-Pro` on the same resource, v1 endpoint, same key (ADR-0023). Catalog lists it as
     # Preview (Qun's choice). 2026-12-26 on PR #94's diff: 61 s, 11305 reasoning tokens.
