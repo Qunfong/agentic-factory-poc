@@ -1,0 +1,14 @@
+[
+  {
+    "id": "WI-1",
+    "title": "GET /meters lists every registered meter (id, type, unit) ordered by id; empty array when none",
+    "ac_ids": ["AC-F89-1", "AC-F89-2", "AC-F89-3"],
+    "paths": [
+      "app/src/main/java/com/example/meter/MeterService.java",
+      "app/src/main/java/com/example/meter/MeterController.java",
+      "app/src/test/java/com/example/meter/MeterListTest.java",
+      "README.md"
+    ],
+    "depends_on": []
+  }
+]
