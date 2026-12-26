@@ -157,6 +157,14 @@ def maven_cache_only_in_verify_and_release(workflows):
 
 
 @rule
+def scenario_token_jobs_restore_no_cache(workflows):
+    return [f"{name}:{job_id}: reads the scenario repo token, so it may not restore a cache"
+            for name, job_id, job in jobs(workflows)
+            if "secrets.ACCEPTANCE_REPO_TOKEN" in value_reads(job)
+            and any("cache" in (s.get("with") or {}) or uses(s, "actions/cache") for s in steps(job))]
+
+
+@rule
 def push_and_pr_only_in_publish(workflows):
     return [f"{name}:{job_id}: git push or gh pr write outside {PUBLISH_FILE}"
             for name, job_id, job in jobs(workflows) if name != PUBLISH_FILE

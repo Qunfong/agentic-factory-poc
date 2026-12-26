@@ -150,6 +150,74 @@ class PublishTest(unittest.TestCase):
         with self.assertRaisesRegex(publish.Rejected, "path guard"):
             self.run_publish("tester")
 
+    TWO_TESTS = "class ATest {\n  @Test void a() {}\n  @Test void b() {}\n}\n"
+    DECLARED = "app/src/test/ATest.java"
+
+    def commit_tests(self):
+        self.write(self.DECLARED, self.TWO_TESTS)
+        self.write("app/src/test/BTest.java", self.TWO_TESTS)
+        git("add", "-A")
+        git("commit", "-q", "-m", "tests")
+        self.base = git("rev-parse", "HEAD")
+
+    def assert_tester_rejected(self, message, edit, declared):
+        self.agent_patch(edit)
+        with self.assertRaisesRegex(publish.Rejected, message):
+            self.run_publish("tester", issue_paths=declared)
+        self.assertEqual(git("rev-parse", "HEAD"), self.base)
+        git("reset", "-q", "--hard", self.base)
+
+    def test_tester_may_modify_a_declared_existing_test(self):
+        self.commit_tests()
+        self.agent_patch(lambda: (self.write(self.DECLARED, self.TWO_TESTS + "class C { @Test void c() {} }\n"),
+                                  self.write("app/src/test/CTest.java", "new\n")))
+        self.assertEqual(self.run_publish("tester", issue_paths=[self.DECLARED])[1], "wi-7")
+        self.assertEqual(git("log", "-1", "--format=%s"), "test: WI #7")
+
+    def test_tester_may_not_change_delete_or_rename_beyond_the_declaration(self):
+        self.commit_tests()
+        other = "app/src/test/BTest.java"
+        self.assert_tester_rejected("path guard", lambda: self.write(other, self.TWO_TESTS + "\n"), [self.DECLARED])
+        self.assert_tester_rejected("path guard", lambda: os.remove(self.DECLARED), [self.DECLARED])
+        self.assert_tester_rejected("path guard", lambda: os.rename(self.DECLARED, "app/src/test/ZTest.java"),
+                                    [self.DECLARED])
+        for declared in (["app/src/test/**"], ["app/src/test"], ["app/src/test/atest.java"], []):
+            self.assert_tester_rejected(
+                "path guard", lambda: self.write(self.DECLARED, self.TWO_TESTS + "\n"), declared)
+
+    def test_tester_may_not_reduce_the_test_methods_of_a_declared_test(self):
+        self.commit_tests()
+        for after in ("class ATest {\n  @Test void a() {}\n}\n",
+                      self.TWO_TESTS.replace("  @Test void b", "  // @Test\n  void b")):
+            self.assert_tester_rejected("dropped from 2 to 1", lambda: self.write(self.DECLARED, after),
+                                        [self.DECLARED])
+        self.agent_patch(lambda: self.write(self.DECLARED,
+                                            self.TWO_TESTS.replace("@Test void b", "@ParameterizedTest void b")))
+        self.assertEqual(self.run_publish("tester", issue_paths=[self.DECLARED])[1], "wi-7")
+
+    def test_builder_never_gets_the_tester_modify_right(self):
+        self.commit_tests()
+        for declared in (["app/src/main/A.java", self.DECLARED], [self.DECLARED], None):
+            self.agent_patch(lambda: self.write(self.DECLARED, self.TWO_TESTS + "\n"))
+            with self.assertRaisesRegex(publish.Rejected, "path guard", msg=declared):
+                self.run_publish("builder", issue_paths=declared)
+            git("reset", "-q", "--hard", self.base)
+
+    def test_count_test_methods_ignores_comments_literals_and_other_annotations(self):
+        source = '''
+            // @Test
+            /* @Test */
+            String a = "@Test"; String b = """
+                @Test
+                """; char c = '"';
+            @TestFactory void f() {}
+            @TestTemplate void g() {}
+            @Test void h() {}
+            @org.junit.jupiter.api.Test void i() {}
+            @org.junit.jupiter.params.ParameterizedTest void j() {}
+        '''
+        self.assertEqual(publish.count_test_methods(source), 3)
+
     def test_builder_may_not_touch_tests(self):
         self.agent_patch(lambda: self.write("app/src/test/ATest.java", "weakened\n"))
         with self.assertRaisesRegex(publish.Rejected, "path guard"):

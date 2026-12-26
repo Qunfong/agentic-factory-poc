@@ -2,6 +2,7 @@
 
 publish.yml runs this from the workflow's own commit, never from the tree it checks.
 Usage: check_paths.py --base SHA [--expect-head SHA] --allow GLOB... [--protect-existing GLOB...] [--new-files-only]
+       [--modify-allowed PATH...]
 
 Globs are case-sensitive. `**` as a whole segment crosses `/`; `*` and `?` do not.
 """
@@ -9,6 +10,7 @@ import argparse, dataclasses, pathlib, re, subprocess, sys
 
 PUBLISHABLE = {"A", "M"}
 LINK_MODES = {"120000": "symlink", "160000": "submodule"}
+GLOB_CHARS = "*?["
 
 
 @dataclasses.dataclass(frozen=True)
@@ -32,6 +34,7 @@ class Policy:
     allow: tuple
     protect_existing: tuple = ()
     new_files_only: bool = False
+    modify_allowed: frozenset = frozenset()
 
 
 def unsafe(path):
@@ -43,6 +46,13 @@ def unsafe(path):
     if any(seg in ("", ".", "..") for seg in path.split("/")):
         return "empty, '.' or '..' path segment"
     return ""
+
+
+def literal_path(path):
+    reason = unsafe(path) or ("glob character in a literal path" if any(c in path for c in GLOB_CHARS) else "")
+    if reason:
+        raise ValueError(f"bad path {path!r}: {reason}")
+    return path
 
 
 def compile_glob(pattern):
@@ -80,7 +90,8 @@ def violations(changes, policy, base_paths=frozenset()):
             bad.append(f"{shown}: status {c.status} is not publishable (only A and M)")
         if c.mode in LINK_MODES:
             bad.append(f"{shown}: {LINK_MODES[c.mode]} is not publishable")
-        if c.status == "M" and (policy.new_files_only or any(g.matches(c.paths[0]) for g in policy.protect_existing)):
+        protected = policy.new_files_only or any(g.matches(c.paths[0]) for g in policy.protect_existing)
+        if c.status == "M" and protected and c.paths[0] not in policy.modify_allowed:
             bad.append(f"{shown}: existing file changed; needs a protected-change request")
         twin = folded_base.get(c.paths[0].casefold(), c.paths[0])
         if c.status == "A" and twin != c.paths[0]:
@@ -148,10 +159,11 @@ def main(argv=None):
     p.add_argument("--allow", action="append", default=[])
     p.add_argument("--protect-existing", action="append", default=[])
     p.add_argument("--new-files-only", action="store_true")
+    p.add_argument("--modify-allowed", action="append", default=[])
     a = p.parse_args(argv)
     try:
         policy = Policy(tuple(map(compile_glob, a.allow)), tuple(map(compile_glob, a.protect_existing)),
-                        a.new_files_only)
+                        a.new_files_only, frozenset(map(literal_path, a.modify_allowed)))
         base = git("rev-parse", "--verify", "--end-of-options", f"{a.base}^{{commit}}").strip()
         head = git("rev-parse", "--verify", "HEAD").strip()
         changes = collect(base)
