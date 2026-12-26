@@ -17,6 +17,7 @@ import argparse, getpass, json, os, pathlib, subprocess, sys, time, urllib.error
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from review import (MAX_DIFF, REASONING_EFFORTS, InfraFailure, parse_json_object,  # noqa: E402
+from responses_api import base_url  # noqa: E402
                     review_user, well_formed)
 
 
@@ -73,7 +74,7 @@ def parse_config(text):
 def sender(endpoint, key):
     if not endpoint.startswith("https://"):
         raise ValueError("AZURE_AI_V1_ENDPOINT must be an https URL; the key is never sent in clear")
-    url = endpoint.rstrip("/") + "/chat/completions"
+    url = base_url(endpoint) + "/chat/completions"
 
     def send(body, timeout):
         request = urllib.request.Request(url, data=json.dumps(body).encode(),

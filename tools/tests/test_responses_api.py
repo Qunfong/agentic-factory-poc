@@ -3,6 +3,7 @@ import contextlib, io, json, os, pathlib, sys, tempfile, time, unittest, unittes
 TOOLS = pathlib.Path(__file__).resolve().parents[1]
 ROOT = TOOLS.parent
 sys.path.insert(0, str(TOOLS))
+import bench_reviewer  # noqa: E402
 import check_model  # noqa: E402
 import responses_api  # noqa: E402
 import review  # noqa: E402
@@ -116,6 +117,12 @@ class HttpErrorTest(unittest.TestCase):
             with unittest.mock.patch("urllib.request.urlopen", return_value=io.BytesIO(b"{}")) as opened:
                 responses_api.sender(pasted, "responses", "k")({}, 5)
             self.assertEqual(opened.call_args.args[0].full_url, "https://x/openai/v1/responses", pasted)
+
+    def test_the_benchmark_accepts_the_same_pasted_endpoints(self):
+        for pasted in ("https://x/openai/v1/responses", "https://x/openai/v1"):
+            with unittest.mock.patch("urllib.request.urlopen", return_value=io.BytesIO(b"{}")) as opened:
+                bench_reviewer.sender(pasted, "k")({}, 5)
+            self.assertEqual(opened.call_args.args[0].full_url, "https://x/openai/v1/chat/completions", pasted)
 
     def test_the_key_is_never_sent_in_clear(self):
         with self.assertRaises(ValueError):
