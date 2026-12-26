@@ -33,6 +33,8 @@ jobs:
     # ADR-0007: acceptance is informational and does not fail "required". Starting a fix round on the
     # raw run conclusion spins a builder on a red it cannot fix (WI #23 round 2: "no changes").
     # Same lookup as 50-review: a round starts only when the "required" job itself failed.
+    # ADR-0022: the builder cannot see or write a scenario, so a "required" that is red while
+    # build-test, static and scope all passed (the scenario gate) starts no round either.
     needs: authorize
     if: >-
       github.event.workflow_run.head_repository.full_name == github.repository &&
@@ -51,10 +53,20 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$RUN_ID" =~ ^[1-9][0-9]*$ ]] || { echo "::error::run id is not a number"; exit 1; }
-          conclusions=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs" --jq '.jobs[] | select(.name == "required") | .conclusion')
+          jobs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs" --jq '.jobs[] | [.name, .conclusion] | @tsv')
+          conclusion_of() { awk -F'\t' -v name="$1" '$1 == name { print $2 }' <<< "$jobs"; }
+          conclusions=$(conclusion_of required)
           n=$(printf '%s\n' "$conclusions" | grep -c . || true)
           [ "$n" -eq 1 ] || { echo "::error::expected exactly one 'required' job on run $RUN_ID, found $n"; exit 1; }
-          if [ "$conclusions" = "failure" ]; then echo "failed=true" >> "$GITHUB_OUTPUT"; else echo "failed=false" >> "$GITHUB_OUTPUT"; echo "required did not fail ($conclusions): no fix round"; fi
+          failed=false
+          if [ "$conclusions" != "failure" ]; then
+            echo "required did not fail ($conclusions): no fix round"
+          elif [ "$(conclusion_of build-test)$(conclusion_of static)$(conclusion_of scope)" = successsuccesssuccess ]; then
+            echo "only the scenario gate failed: a builder cannot fix that, no fix round"
+          else
+            failed=true
+          fi
+          echo "failed=$failed" >> "$GITHUB_OUTPUT"
 
   classify:
     # F71: log and branch are untrusted data; only the tool from this workflow's own commit runs (ADR-0006).

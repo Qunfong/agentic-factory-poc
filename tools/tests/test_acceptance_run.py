@@ -1,4 +1,4 @@
-import contextlib, html, http.server, io, pathlib, sys, tempfile, threading, unittest
+import contextlib, html, http.server, io, pathlib, sys, tempfile, threading, unittest, unittest.mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import acceptance_run as r  # noqa: E402
@@ -104,6 +104,24 @@ class RunScopeTest(unittest.TestCase):
         self.assertFalse(r.report({})[1])
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(r.main(["run", "--pom", "p", "--scope", " ", "--app-url", "u", "--log", "l"]), 1)
+
+    def test_gate_passes_only_when_every_gated_ac_passes(self):
+        verdicts = {"AC-F1-1": V.PASS, "AC-F1-2": V.FAILED, "AC-F2-1": V.PASS}
+        self.assertTrue(r.gate_passes(verdicts, ["AC-F1-1", "AC-F2-1"]))
+        self.assertFalse(r.gate_passes(verdicts, ["AC-F1-1", "AC-F1-2"]))
+        self.assertFalse(r.gate_passes(verdicts, ["AC-F9-9"]))
+        self.assertTrue(r.gate_passes(verdicts, []))
+
+    def test_gate_result_is_written_apart_from_the_job_result(self):
+        verdicts = {"AC-F1-1": V.PASS, "AC-F1-2": V.NO_SCENARIO}
+        for gate, expected in (("AC-F1-1", "gate=pass\n"), ("AC-F1-2", "gate=fail\n")):
+            with tempfile.TemporaryDirectory() as tmp:
+                out = pathlib.Path(tmp) / "out"
+                with unittest.mock.patch.object(r, "Maven", lambda *a: FakeRunner(verdicts=verdicts)), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    code = r.main(["run", "--pom", "p", "--scope", "AC-F1-1 AC-F1-2", "--gate", gate,
+                                   "--github-output", str(out), "--app-url", "u", "--log", "l"])
+                self.assertEqual((code, out.read_text(encoding="utf-8")), (1, expected))
 
     def test_report_lines_are_ac_ids_and_verdicts_only(self):
         lines, _ = r.report({"AC-F1-1": V.FAILED, "AC-F1-2": V.RUN_ERROR, "AC-F1-3": V.PASS})
