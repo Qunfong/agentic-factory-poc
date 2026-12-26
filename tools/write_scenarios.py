@@ -6,7 +6,7 @@ The model sees the issue's acceptance criteria and the public HTTP API section o
 origin/master, never the spec or the code. The draft is written to one new file and is not printed.
 With --app-url the scenarios also run against that app (start it from master), one verdict per AC.
 """
-import argparse, pathlib, re, subprocess, sys
+import argparse, os, pathlib, re, subprocess, sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import acceptance_run  # noqa: E402
@@ -99,6 +99,7 @@ def public_readme():
 
 def draft(family, issue, wanted, api):
     endpoint, key = responses_api.settings()
+    os.environ.pop(responses_api.KEY_NAME, None)
     send = responses_api.sender(endpoint, "chat/completions", key)
     asked = "\n".join(f"{i}: {text}" for i, text in wanted)
     answer = send({"model": family["model"].removeprefix("openai/"), "messages": [

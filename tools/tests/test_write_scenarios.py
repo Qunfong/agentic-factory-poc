@@ -1,4 +1,4 @@
-import contextlib, io, json, pathlib, sys, tempfile, unittest, unittest.mock
+import contextlib, io, json, os, pathlib, sys, tempfile, unittest, unittest.mock
 
 TOOLS = pathlib.Path(__file__).resolve().parents[1]
 ROOT = TOOLS.parent
@@ -115,7 +115,7 @@ class MainTest(unittest.TestCase):
         out = io.StringIO()
         with unittest.mock.patch.object(w, "issue_body", return_value=BODY), \
                 unittest.mock.patch.object(w, "public_readme", return_value=README), \
-                unittest.mock.patch.object(w, "compiles", return_value=compiles), \
+                unittest.mock.patch.object(w, "compiles", compiles if callable(compiles) else lambda repo: compiles), \
                 unittest.mock.patch.object(responses_api, "settings", return_value=("https://x/openai/v1", "key")), \
                 unittest.mock.patch.object(responses_api, "sender", return_value=send), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
@@ -130,6 +130,12 @@ class MainTest(unittest.TestCase):
         self.assertIn("AC-F7-2", asked)
         self.assertNotIn("secret process text", asked)
         self.assertNotIn("not a criterion", asked)
+
+    def test_the_model_key_is_gone_before_the_draft_is_compiled_or_run(self):
+        seen = []
+        with unittest.mock.patch.dict(os.environ, {"AZURE_OPENAI_API_KEY": "key"}):
+            self.run_main(compiles=lambda repo: seen.append("AZURE_OPENAI_API_KEY" in os.environ) or True)
+        self.assertEqual(seen, [False])
 
     def test_an_existing_scenario_file_is_never_overwritten(self):
         self.target.parent.mkdir(parents=True)
