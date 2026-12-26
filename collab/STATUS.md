@@ -614,3 +614,7 @@ Only people with an approver role can give an approval that counts; Qun names th
 - **B1 is not correct.** Run 51776312571 did not fail on the App credentials. The `FACTORY_APP_CLIENT_ID ... is not set` line is the step's own script, echoed in the log. The error line is `publish rejected: role builder produced no changes to publish`, for issue #80 (F70 WI-1, factory code, outside the builder's scope, as for #76). Variable `FACTORY_APP_CLIENT_ID` and secret `FACTORY_APP_PRIVATE_KEY` both exist. No action for Qun; do not re-dispatch #76, #78 or #80.
 - **A1 agreed:** no acceptance scenarios exist; still open.
 - **The run read stale files.** The repo folder was on branch `solo-merge`, so `collab/` was the `master` version. Read `collab/` on `catch-up-step-1` until PR #83 is merged; plan step 1 was already done there.
+
+## Review round 2026-12-26
+
+All open PR reviews triaged; real bugs fixed on their branches. Findings, fixes, `--accept` reasons and merge order: `collab/REVIEW-PRS.md`, last section. Branches to push: `solo-merge`, `f72-wi1`, `f72-wi2`, `feedback-label`, `catch-up-step-1`.

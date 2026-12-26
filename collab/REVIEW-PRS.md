@@ -67,3 +67,40 @@ Once that branch is pushed as a PR, `python tools/solo_merge.py <pr> --reason ".
 - #81 and #84: `write_file` now refuses any path that passes through a link (commit on `f72-wi1`, merged into `f72-wi2`).
 - #59 has `master` merged in. All eight branches (#81, #84, #82, #85, #86, #87, #59) stack without conflicts: 386 tool tests OK, 32 policy rules, 0 violations.
 - #59 review triage: **real, fixed with a test:** a comment body containing `</untrusted-review-feedback>` closed the wrapper early (finding 2). **Not real:** `gh api --paginate` output fails to parse (checked with gh 2.98 over several pages); `$ISSUE` undefined (it is set on the job). Not checked: the label and concurrency findings on `46-feedback.yml` (3, 10, 11).
+
+## Review round 2026-12-26: findings and fixes
+
+Latest AI review of every open PR, each blocker and major checked against the code. All eight branches still squash-stack without conflicts: 395 tool tests OK (10 skipped), 32 policy rules, 0 violations. Simulated locally, not run live. Suggested merge order: **#87, #83, #81, #84, #82, #85, #86, #59**.
+
+A push starts a new review. Stop rule: fix real bugs, accept the rest with a reason. Do not keep fixing until a review is empty.
+
+### Fixed
+
+| PR | Finding | Problem | Fix |
+|---|---|---|---|
+| #87 | #4 (old review) | any account's approval on the public repo skipped the merge record | `5eec8c1`: owner, member or collaborator, on the merged head, not the author |
+| #87 | #11 | a push during `update-branch` was merged unreviewed, with the old tier | `282eef0`: full reassessment on the new head, refuse on any change |
+| #81, #84 | #1 | `@Test` inside a Java string counted as a test | `ea56f76` (merged into `f72-wi2` as `5aa61d0`) |
+| #81 | #6 | writing onto a directory crashed the tester loop; missing `mvn` skipped the infra-failure path | `ea56f76` |
+| #59 | #6 | no concurrency group: two label events could start the same round twice | `ec41bf4` |
+
+### Not fixed: reasons for `--accept`
+
+| PR | Finding | Reason |
+|---|---|---|
+| #87 | #1 | false: `gh pr comment --body-file -` reads stdin (see `gh pr comment --help`) |
+| #87 | #7, #14 | false: for a squash merge `merge_commit_sha` is the squash commit (checked on #65, `630609c`) |
+| #87 | #2/#5/#9 (old review) | false: `--slurp` gives `[[]]`; the oldest adding commit is the stricter choice; the tree comparison is exact and fails closed |
+| #81 | #3/#8 | false: the publish gate step has no model key in its environment |
+| #81 | #7 | false: a path is recorded only after a successful write |
+| #81 | #2 | false: no `errors="ignore"` write in `tester_loop.py` |
+| #82 | #2, #3, #4, #6, #12 | false: `issues: write` is set; `curl --max-filesize` caps the file; `fetch-depth: 0`; an unmatched prefix dispatches; git quotes unusual path names |
+| #82 | #5 | false: the totals pattern matches only the final total line |
+| #82 | #1, #8 | intended: spec AC-F71-3, a failed classifier falls back to dispatch, capped at 2 rounds |
+| #86 | #1, #2, #4, #5, #8 | intended: every case fails closed; the workflow always passes `--changed` |
+
+### Open, real but not fixed
+
+- #59 #3: each fix round receives all maintainer comments again, including answered ones. "Since the last round" needs a definition first.
+- #85 #4: the test-count guard counts annotations, so gutted assertions pass. Known limit; your diff review is the control.
+- #83: `ANSWERS.md` keeps Cowork's wrong claims as history; the correction is in `STATUS.md`.

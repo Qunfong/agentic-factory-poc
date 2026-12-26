@@ -799,3 +799,21 @@ State seen: master `630609c`, 8 open PRs (#56, #59, #81-#87), 29 open issues; la
 **Waiting for Qun**
 - Check that repository variable `FACTORY_APP_CLIENT_ID` and secret `FACTORY_APP_PRIVATE_KEY` exist on `Qunfong/agentic-factory-poc` (the repo was recreated; STATUS lists 8 variables recreated, secrets may not have been). Re-dispatch `30 build` for #76 and #78 afterwards.
 - Decide the acceptance question in A1 (scenarios for the in-scope ACs, or scope them out).
+
+
+## Cowork run 2026-12-26 (catch-up step 2: R6, production job waiting 30 days)
+State seen: master `630609c` (unchanged since the previous run; PRs #83 and #87 got new activity, not reviewed this run, one step per run). Only plan step 2 done.
+
+**Findings**
+- **A1 (R6 stays open, evidence of the problem): two `60 release` runs are stuck in `waiting` right now**: 51866410270 (head `78ad84b`, F34 WI-3, created 2026-12-25 23:47) and 51866793362 (head `630609c`, F60 WI-1, created 23:51). Each `push` to master touching `app/**` starts a run whose `production` job blocks on the `production` environment; GitHub times a waiting run out after 30 days, so these occupy the queue and mislead "production proven" claims until 2027-01-24.
+- **A2: the `production` gate itself is fail-closed in the workflow** (`60-release.yml`, step "Fail closed unless production has a required reviewer"), but I could not read the environment's rules: `gh api .../environments` is refused by the proxy (HTTP 403), so whether `required_reviewers` exists on this recreated repo is unverified. Combined with ADR-0017 (no reviewer possible on private Free repo; the repo is now public, so a reviewer may be possible) this decides whether the job waits or fails fast.
+- **N1: no deploy is real**: `staging` and `production` steps are still `echo` placeholders (R6 first half, unchanged since snapshot commit `6f98c65`). Do not call production "proven".
+- **N2: no commit since 513082f touches `60-release.yml`**, so nothing closes R6. R1, R3, R5, brief 013 A1/A2, round 4 B1/B2 not verified this run. No R-item closed.
+
+**Proposal (for Claude Code, workflow change, protected path)**: add a job-level `timeout-minutes` is not valid for environment waits; instead add `concurrency: {group: release-production, cancel-in-progress: true}` on the `production` job (superseded runs are cancelled, only the newest waits) and a scheduled cleanup or a note in STATUS that waiting runs are expected and time out after 30 days. Alternative: make `production` a `workflow_dispatch` job so it does not wait on every push.
+
+**Waiting for Qun**
+- Cancel the stale waiting run 51866410270 (and 51866793362 if unwanted) in the Actions tab; check Settings > Environments > production for a required reviewer, now that the repo is public.
+
+### Next run (one step each)
+- Plan step 3: audit R1, then R3 and R5 against current master; then brief 013 A1/A2 and round 4 B1/B2.
