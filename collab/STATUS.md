@@ -47,6 +47,7 @@ Every merge that used the admin bypass and every self-approved production deploy
 | 2026-12-26 | [PR #62](https://github.com/Qunfong/agentic-factory-poc/pull/62) admin merge | F34 WI-3, review rule bypassed: Qun pushed the test fix and branch update, so was the last pusher. `required` green; `acceptance` red, 20 of 20 ACs without a scenario |
 | 2026-12-26 | [PR #65](https://github.com/Qunfong/agentic-factory-poc/pull/65) admin merge | F60 WI-1, review rule bypassed: Qun pushed the test fix and branch update |
 | 2026-12-26 | [PR #87](https://github.com/Qunfong/agentic-factory-poc/pull/87) admin merge via `tools/solo_merge.py` | ADR-0021 itself, class E2, red tier; six findings accepted with reasons in the record on the PR |
+| 2026-12-26 | [PR #82](https://github.com/Qunfong/agentic-factory-poc/pull/82) admin merge via `tools/solo_merge.py` | F71 WI-1, class E2, red tier; reasons in the record on the PR |
 
 ## Setup log (2026-11-11)
 - **factory-bot App.** Created through the manifest flow.
