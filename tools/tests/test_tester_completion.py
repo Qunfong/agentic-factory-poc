@@ -83,6 +83,13 @@ class CompletionLoopTest(unittest.TestCase):
         with self.assertRaises(tester_loop.InfraFailure):
             self.run_loop(missing_mvn)
 
+    def test_a_compile_that_cannot_finish_is_not_a_finding_for_the_model(self):
+        def timed_out(root, args):
+            raise tester_loop.ToolError("mvn timed out")
+
+        with mock.patch.object(tester_loop, "run_mvn", timed_out), self.assertRaises(tester_loop.InfraFailure):
+            tester_loop.compile_findings(self.root)
+
     def test_the_model_cannot_name_its_own_files(self):
         existing = self.root / PATH
         existing.parent.mkdir(parents=True)
