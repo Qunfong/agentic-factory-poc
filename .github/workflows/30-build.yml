@@ -162,10 +162,11 @@ jobs:
         run: |
           umask 077
           printf '%s' "$AZURE_OPENAI_API_KEY" > "$KEY_FILE"
-      - name: Tester (Azure OpenAI gpt-5 via a quiet LiteLLM tool loop; brief 013)
+      - name: Tester (the model factory/models.yaml gives the role, in a quiet tool loop; brief 013)
         env:
           AZURE_OPENAI_KEY_FILE: ${{ runner.temp }}/azure-openai-key
           AZURE_OPENAI_ENDPOINT: ${{ vars.AZURE_OPENAI_ENDPOINT }}
+          AZURE_AI_V1_ENDPOINT: ${{ vars.AZURE_AI_V1_ENDPOINT }}
           PROMPT_FILE: ${{ runner.temp }}/wi-input/tester.md
           TRANSCRIPT_FILE: ${{ runner.temp }}/out/tester-transcript.json
         run: |

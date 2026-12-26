@@ -1,6 +1,7 @@
 """Brief 013: LiteLLM-driven tester tool loop, replacing openai/codex-action.
 
-Runs the tester role as a tool-calling loop on Azure gpt-5 (same family/model as 50-review).
+Runs the tester role as a tool-calling loop on the model factory/models.yaml gives it. That family's
+tools_api picks Chat Completions (litellm, the default) or the Responses API (tools/responses_api.py).
 Tools: read_file, list_files (read anywhere in the repo), write_file (new files, or files
 written earlier in the same run, under app/src/test/**) and run_mvn (a fixed argument allow-list). No shell, no network tool, no git.
 
@@ -24,6 +25,7 @@ from check_paths import compile_glob, unsafe  # noqa: E402
 from check_tester_output import (  # noqa: E402
     TEST_COMPILE_ARGS, TEST_COMPILE_FAILED, Finding, methodless_test_files)
 from review import InfraFailure, completion_args, with_backoff  # noqa: E402
+import responses_api  # noqa: E402
 
 WRITE_GLOB = compile_glob("app/src/test/**")
 TEST_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.$]*(#[A-Za-z_][A-Za-z0-9_]*)?$")
@@ -226,11 +228,66 @@ def limit_reached(reason, pending, transcript, counts):
     return InfraFailure(reason)
 
 
-def run(system_prompt, model_args, repo_root, deadline, max_turns=MAX_TURNS, completion_check=None):
+class ChatSession:
+    def __init__(self, system_prompt, model_args):
+        import litellm
+        self.litellm, self.model_args = litellm, model_args
+        self.messages = [{"role": "system", "content": system_prompt}, {"role": "user", "content": BEGIN_MESSAGE}]
+
+    def ask(self):
+        # _skip_mcp_handler: litellm.completion() otherwise always imports its MCP handler when
+        # tools is non-empty, even though we only use plain OpenAI-style function tools, no MCP -
+        # and the mcp package isn't in tools/requirements-review.txt (proven live, run 44342754745:
+        # ModuleNotFoundError: No module named 'mcp'). Confirmed in litellm 1.106.3's main.py.
+        resp = with_backoff(lambda: self.litellm.completion(messages=self.messages, tools=TOOLS,
+                                                            _skip_mcp_handler=True, **self.model_args),
+                            self.model_args["model"])
+        msg = msg_to_dict(resp.choices[0].message)
+        self.messages.append(msg)
+        return msg
+
+    def add_user(self, message):
+        self.messages.append(message)
+
+    def add_tool_result(self, call_id, content):
+        self.messages.append({"role": "tool", "tool_call_id": call_id, "content": content})
+
+
+class ResponsesSession:
+    def __init__(self, system_prompt, model_args):
+        self.model, self.timeout = model_args["model"], model_args["timeout"]
+        self.effort = model_args.get("extra_body", {}).get("reasoning_effort")
+        self.send = responses_api.sender(model_args["api_base"], "responses", model_args["api_key"])
+        self.items = [{"role": "system", "content": system_prompt}, {"role": "user", "content": BEGIN_MESSAGE}]
+
+    def ask(self):
+        body = {"model": self.model.removeprefix("openai/"), "input": self.items,
+                "tools": [responses_api.function_tool(t) for t in TOOLS],
+                "store": False, "include": ["reasoning.encrypted_content"]}
+        if self.effort:
+            body["reasoning"] = {"effort": self.effort}
+        response = with_backoff(lambda: self.send(body, self.timeout), self.model)
+        if response.get("status") != "completed":
+            raise InfraFailure(f"tester: {self.model} answered with status {response.get('status')}")
+        self.items += response["output"]
+        calls = [{"id": c["call_id"], "function": {"name": c["name"], "arguments": c["arguments"]}}
+                 for c in responses_api.function_calls(response)]
+        return {"role": "assistant", "content": responses_api.output_text(response), "tool_calls": calls}
+
+    def add_user(self, message):
+        self.items.append(message)
+
+    def add_tool_result(self, call_id, content):
+        self.items.append({"type": "function_call_output", "call_id": call_id, "output": content})
+
+
+SESSIONS = {"chat": ChatSession, "responses": ResponsesSession}
+
+
+def run(system_prompt, model_args, repo_root, deadline, max_turns=MAX_TURNS, completion_check=None, api="chat"):
     """Drive the tool loop. Returns (final_text, transcript, counts); raises InfraFailure."""
-    import litellm
-    messages = [{"role": "system", "content": system_prompt}, {"role": "user", "content": BEGIN_MESSAGE}]
-    transcript = list(messages)
+    session = SESSIONS[api](system_prompt, model_args)
+    transcript = [{"role": "system", "content": system_prompt}, {"role": "user", "content": BEGIN_MESSAGE}]
     counts = {"turns": 0, "tool_calls": 0, "files_written": 0, "mvn_runs": 0, "completion_rejections": 0,
               "own_file_rewrites": 0}
     written, pending = set(), []
@@ -239,15 +296,7 @@ def run(system_prompt, model_args, repo_root, deadline, max_turns=MAX_TURNS, com
             raise limit_reached("tester: wall-clock limit reached before the model finished",
                                 pending, transcript, counts)
         counts["turns"] += 1
-        # _skip_mcp_handler: litellm.completion() otherwise always imports its MCP handler when
-        # tools is non-empty, even though we only use plain OpenAI-style function tools, no MCP -
-        # and the mcp package isn't in tools/requirements-review.txt (proven live, run 44342754745:
-        # ModuleNotFoundError: No module named 'mcp'). Confirmed in litellm 1.106.3's main.py.
-        resp = with_backoff(lambda: litellm.completion(messages=messages, tools=TOOLS, _skip_mcp_handler=True,
-                                                        **model_args),
-                            model_args["model"])
-        msg = msg_to_dict(resp.choices[0].message)
-        messages.append(msg)
+        msg = session.ask()
         transcript.append(msg)
         calls = msg.get("tool_calls") or []
         if not calls:
@@ -259,7 +308,7 @@ def run(system_prompt, model_args, repo_root, deadline, max_turns=MAX_TURNS, com
                 return msg.get("content") or "", transcript, counts
             counts["completion_rejections"] += 1
             feedback = {"role": "user", "content": rejection_message(pending)}
-            messages.append(feedback)
+            session.add_user(feedback)
             transcript.append(feedback)
             continue
         for call in calls:
@@ -280,7 +329,7 @@ def run(system_prompt, model_args, repo_root, deadline, max_turns=MAX_TURNS, com
             except (ToolError, json.JSONDecodeError, TypeError, OSError, UnicodeError) as e:
                 content = json.dumps({"error": str(e)})
             tool_msg = {"role": "tool", "tool_call_id": call_id, "content": content}
-            messages.append(tool_msg)
+            session.add_tool_result(call_id, content)
             transcript.append({**tool_msg, "tool_name": name})
     raise limit_reached(f"tester: no result after {max_turns} turns", pending, transcript, counts)
 
@@ -320,14 +369,15 @@ def main(argv=None):
         load_key_file(a.key_file, family["secret"])
     model_args = completion_args(family, os.environ)
     os.environ.pop(family["secret"], None)
+    api = responses_api.tools_api(family)
     system_prompt = pathlib.Path(a.prompt_file).read_text(encoding="utf-8")
 
-    print(f"tester: starting (model {model_args['model']}, limit {max_minutes}m)")
+    print(f"tester: starting (model {model_args['model']}, {api} API, limit {max_minutes}m)")
     deadline = time.monotonic() + max_minutes * 60
     status, final_text, transcript, counts = "success", "", [], {}
     try:
         final_text, transcript, counts = run(system_prompt, model_args, repo_root, deadline,
-                                             completion_check=CompletionCheck())
+                                             completion_check=CompletionCheck(), api=api)
     except TestsIncomplete as e:
         status, final_text, transcript, counts = "tests-incomplete", str(e), e.transcript, e.counts
     except InfraFailure as e:
