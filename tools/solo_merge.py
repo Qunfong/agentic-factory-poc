@@ -87,11 +87,22 @@ def wait_for_required(github, number, old_head, sleep):
         if pr["headRefOid"] != old_head:
             conclusion = required_conclusion(pr)
             if conclusion == "SUCCESS":
-                return pr["headRefOid"]
+                return
             if conclusion:
                 raise Refused(f"'{REQUIRED_CHECK}' ended as {conclusion}")
         sleep(POLL_SECONDS)
     raise Refused(f"'{REQUIRED_CHECK}' did not finish within {WAIT_SECONDS // 60} minutes")
+
+
+def head_after_update(github, number, accepted, tier):
+    pr, _, new_tier, _, _, refusals, _ = assess(github, number, accepted)
+    if new_tier != tier:
+        refusals = [f"tier changed from {tier} to {new_tier}", *refusals]
+    if required_conclusion(pr) != "SUCCESS":
+        refusals = [f"'{REQUIRED_CHECK}' is not green", *refusals]
+    if refusals:
+        raise Refused("after the branch update: " + "; ".join(refusals))
+    return pr["headRefOid"]
 
 
 def record_comment(record):
@@ -114,7 +125,8 @@ def run(github, number, reason, accepted, dry_run, confirm, sleep=time.sleep):
         raise Refused("red-tier confirmation not given")
     if behind:
         github.update_branch(number)
-        head = wait_for_required(github, number, head, sleep)
+        wait_for_required(github, number, head, sleep)
+        head = head_after_update(github, number, accepted, tier)
     record = {"class": kind, "tier": tier, "head": head, "by": me, "reason": reason,
               "reviewers": ", ".join(answered) or "not required",
               "accepted_findings": "; ".join(f"#{i}: {why}" for i, why in sorted(accepted.items())) or "none"}

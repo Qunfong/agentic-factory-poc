@@ -27,6 +27,7 @@ class FakeGitHub:
         self.tier_name, self.is_behind, self.pushed = tier, behind, set(pushed)
         self.body, self.review_author = body if body is not None else review_body(), review_author
         self.actions = []
+        self.head_after_update, self.tier_after_update = NEW_HEAD, tier
 
     def me(self):
         return ME
@@ -47,11 +48,12 @@ class FakeGitHub:
         return [{"user": {"login": self.review_author}, "body": self.body}]
 
     def covers(self, head, reviewed):
-        return head.startswith(reviewed)
+        return head.startswith(reviewed) or head == NEW_HEAD
 
     def update_branch(self, number):
         self.actions.append("update")
-        self.facts = {**self.facts, "headRefOid": NEW_HEAD}
+        self.facts = {**self.facts, "headRefOid": self.head_after_update}
+        self.tier_name = self.tier_after_update
 
     def comment(self, number, body):
         self.actions.append("comment")
@@ -87,6 +89,20 @@ class SoloMergeTest(unittest.TestCase):
         self.assertEqual(self.merge(github)[0], 0)
         self.assertEqual(github.actions, ["update", "comment", "merge b"])
         self.assertIn(NEW_HEAD, github.record)
+
+    def test_a_push_while_waiting_is_not_merged_unreviewed(self):
+        github = FakeGitHub(behind=True)
+        github.head_after_update = "c" * 40
+        code, out = self.merge(github)
+        self.assertEqual((code, github.actions), (1, ["update"]), out)
+        self.assertIn("not for head cccccccccccc", out)
+
+    def test_a_tier_change_while_waiting_is_refused(self):
+        github = FakeGitHub(tier="green", bot=False, author=ME, behind=True)
+        github.head_after_update, github.tier_after_update = "c" * 40, "red"
+        code, out = self.merge(github)
+        self.assertEqual((code, github.actions), (1, ["update"]), out)
+        self.assertIn("tier changed from green to red", out)
 
     def test_dry_run_changes_nothing(self):
         github = FakeGitHub(behind=True)
