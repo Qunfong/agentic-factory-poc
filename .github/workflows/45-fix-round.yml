@@ -16,7 +16,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
@@ -85,7 +85,7 @@ jobs:
     outputs:
       decision: ${{ steps.classify.outputs.decision }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.workflow_sha }}
           fetch-depth: 0
@@ -115,7 +115,7 @@ jobs:
           python3 tools/classify_failures.py --log "$RUNNER_TEMP/build-test.log" --base-sha "$base_sha" --head-sha "$HEAD_SHA" \
             --paths "$paths" --other-jobs-green "$green" --run-id "$RUN_ID" --out "$RUNNER_TEMP/classified"
           echo "decision=$(cat "$RUNNER_TEMP/classified/decision")" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: fix-round-comment
           path: ${{ runner.temp }}/classified/comment.md
@@ -142,7 +142,7 @@ jobs:
       BRANCH: ${{ github.event.workflow_run.head_branch }}
     steps:
       - if: needs.classify.outputs.decision == 'escalate'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: fix-round-comment
           path: ${{ runner.temp }}/classified

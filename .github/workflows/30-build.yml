@@ -17,7 +17,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
@@ -45,7 +45,7 @@ jobs:
     outputs:
       manual: ${{ steps.route.outputs.manual }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
@@ -112,7 +112,7 @@ jobs:
           tools="Read,Glob,Grep,Skill,Bash(mvn:*),Bash(git status),Bash(git diff:*)"
           for p in "${allowed[@]}"; do tools="$tools,Edit($p),Write($p)"; done
           echo "builder_tools=$tools" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ steps.base.outputs.sha }}
           persist-credentials: false
@@ -125,7 +125,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 tools/feedback.py --branch "wi-$ISSUE" >> "$RUNNER_TEMP/wi-input/builder.md"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: wi-input
           path: ${{ runner.temp }}/wi-input
@@ -139,13 +139,13 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.base_sha }}
           persist-credentials: false
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with: {distribution: temurin, java-version: "21"}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with: {name: wi-input, path: "${{ runner.temp }}/wi-input"}
       - name: Empty .claude/skills; the tester's pinned skills are inlined in its prompt (brief 001)
         run: python3 tools/load_skills.py tester
@@ -172,7 +172,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/out"
           python3 tools/tester_loop.py --prompt-file "$PROMPT_FILE" --charter factory/charters/tester.yaml --out "$TRANSCRIPT_FILE" --key-file "$AZURE_OPENAI_KEY_FILE"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: run-record-tester-transcript-${{ github.run_id }}
           path: ${{ runner.temp }}/out/tester-transcript.json
@@ -185,7 +185,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/out"
           git add -A
           git diff --cached --binary --full-index "$BASE_SHA" > "$RUNNER_TEMP/out/changes.patch"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: patch-tester
           path: ${{ runner.temp }}/out/changes.patch
@@ -200,7 +200,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.base_sha }}
       - name: Run record (tool from this workflow's own commit)
@@ -214,7 +214,7 @@ jobs:
           git cat-file -e "$WORKFLOW_SHA^{commit}" 2>/dev/null || git fetch -q --no-tags --depth 1 origin "$WORKFLOW_SHA"
           git show "$WORKFLOW_SHA:tools/run_record.py" > "$RUNNER_TEMP/run_record.py"
           python3 "$RUNNER_TEMP/run_record.py" --role tester --issue "$ISSUE" --model azure/gpt-5 --round "$ROUND" --status "$AGENT_STATUS"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: run-record-tester-${{ github.run_id }}
           path: run-record.json
@@ -248,13 +248,13 @@ jobs:
       ROUND: ${{ inputs.round }}
       BASE_SHA: ${{ needs.publish-tests.outputs.head_sha || needs.prepare.outputs.base_sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.BASE_SHA }}
           persist-credentials: false
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with: {distribution: temurin, java-version: "21"}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with: {name: wi-input, path: "${{ runner.temp }}/wi-input"}
       - name: Load only the builder's pinned on-trigger skills into .claude/skills (briefs 001, 010)
         run: python3 tools/load_skills.py builder
@@ -283,7 +283,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/out"
           git add -A
           git diff --cached --binary --full-index "$BASE_SHA" > "$RUNNER_TEMP/out/changes.patch"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: patch-builder
           path: ${{ runner.temp }}/out/changes.patch
@@ -298,10 +298,10 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.publish-tests.outputs.head_sha || needs.prepare.outputs.base_sha }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         if: needs.builder.result == 'success'
         with: {name: patch-builder, path: "${{ runner.temp }}/patch"}
       - name: Run record (tool from this workflow's own commit)
@@ -315,7 +315,7 @@ jobs:
           git cat-file -e "$WORKFLOW_SHA^{commit}" 2>/dev/null || git fetch -q --no-tags --depth 1 origin "$WORKFLOW_SHA"
           git show "$WORKFLOW_SHA:tools/run_record.py" > "$RUNNER_TEMP/run_record.py"
           python3 "$RUNNER_TEMP/run_record.py" --role builder --issue "$ISSUE" --model anthropic/claude-opus-5-5 --round "$ROUND" --status "$AGENT_STATUS" --patch "$RUNNER_TEMP/patch/changes.patch"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: run-record-build-${{ github.run_id }}
           path: run-record.json

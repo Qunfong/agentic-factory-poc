@@ -27,7 +27,7 @@ jobs:
     timeout-minutes: 15
     permissions: {}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.base_sha }}
           fetch-depth: 0
@@ -40,9 +40,9 @@ jobs:
           git cat-file -e "$WORKFLOW_SHA^{commit}" 2>/dev/null || git fetch -q --no-tags origin "$WORKFLOW_SHA"
           mkdir -p "$RUNNER_TEMP/trusted"
           git show "$WORKFLOW_SHA:tools/check_tester_output.py" > "$RUNNER_TEMP/trusted/check_tester_output.py"
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with: {distribution: temurin, java-version: "21"}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: patch-tester
           path: ${{ runner.temp }}/patch
@@ -84,7 +84,7 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
           permission-issues: write
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.base_sha }}
           token: ${{ steps.app.outputs.token }}
@@ -105,7 +105,7 @@ jobs:
             git show "$WORKFLOW_SHA:tools/$f" > "$RUNNER_TEMP/trusted/$f"
           done
           pip install -q --require-hashes --only-binary=:all: -r "$RUNNER_TEMP/trusted/requirements.txt"
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: patch-${{ inputs.role }}
           path: ${{ runner.temp }}/patch
