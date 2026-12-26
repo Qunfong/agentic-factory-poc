@@ -1,8 +1,8 @@
 """Brief 013: LiteLLM-driven tester tool loop, replacing openai/codex-action.
 
 Runs the tester role as a tool-calling loop on Azure gpt-5 (same family/model as 50-review).
-Tools: read_file, list_files (read anywhere in the repo), write_file (new files only, under
-app/src/test/**) and run_mvn (a fixed argument allow-list). No shell, no network tool, no git.
+Tools: read_file, list_files (read anywhere in the repo), write_file (new files, or files
+written earlier in the same run, under app/src/test/**) and run_mvn (a fixed argument allow-list). No shell, no network tool, no git.
 
 Path rules are enforced here (reject .., absolute paths, anything outside app/src/test/** for
 writes) and again by the publish guard (tools/check_paths.py) downstream; this loop is not
@@ -22,7 +22,7 @@ import argparse, json, os, pathlib, re, subprocess, sys, time
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from check_paths import compile_glob, unsafe  # noqa: E402
 from check_tester_output import (  # noqa: E402
-    TEST_COMPILE_ARGS, TEST_COMPILE_FAILED, Finding, is_test_file, methodless_test_files)
+    TEST_COMPILE_ARGS, TEST_COMPILE_FAILED, Finding, methodless_test_files)
 from review import InfraFailure, completion_args, with_backoff  # noqa: E402
 
 WRITE_GLOB = compile_glob("app/src/test/**")
@@ -42,7 +42,8 @@ TOOLS = [
         "parameters": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}}},
     {"type": "function", "function": {
         "name": "write_file",
-        "description": "Create a new test file under app/src/test/**. Fails if the file already exists.",
+        "description": "Create a test file under app/src/test/**, or rewrite one you created in this run. "
+                       "Fails for any other existing file.",
         "parameters": {"type": "object",
                        "properties": {"path": {"type": "string"}, "content": {"type": "string"}},
                        "required": ["path", "content"]}}},
@@ -95,13 +96,15 @@ def resolve_contained(repo_root, path):
     return real
 
 
-def validate_write_path(repo_root, path):
+def validate_write_path(repo_root, path, own=frozenset()):
     reason = unsafe(path)
     if reason:
         return f"bad path {path!r}: {reason}"
     if not WRITE_GLOB.matches(path):
         return f"write outside app/src/test/**: {path!r}"
-    if (repo_root / path).exists():
+    if path in own:
+        resolve_contained(repo_root, path)
+    elif (repo_root / path).exists():
         return f"refuses to overwrite an existing file: {path!r}"
     return None
 
@@ -137,8 +140,8 @@ def list_files(repo_root, path):
     return sorted(out)
 
 
-def write_file(repo_root, path, content):
-    err = validate_write_path(repo_root, path)
+def write_file(repo_root, path, content, own=frozenset()):
+    err = validate_write_path(repo_root, path, own)
     if err:
         raise ToolError(err)
     full = repo_root / path
@@ -164,10 +167,12 @@ def run_mvn(repo_root, args):
 DISPATCH = {"read_file": read_file, "list_files": list_files, "write_file": write_file, "run_mvn": run_mvn}
 
 
-def call_tool(repo_root, name, args):
+def call_tool(repo_root, name, args, written=frozenset()):
     fn = DISPATCH.get(name)
     if fn is None:
         raise ToolError(f"unknown tool: {name!r}")
+    if name == "write_file":
+        args = {**args, "own": written}
     return fn(repo_root, **args)
 
 
@@ -218,7 +223,8 @@ def run(system_prompt, model_args, repo_root, deadline, max_turns=MAX_TURNS, com
     import litellm
     messages = [{"role": "system", "content": system_prompt}, {"role": "user", "content": BEGIN_MESSAGE}]
     transcript = list(messages)
-    counts = {"turns": 0, "tool_calls": 0, "files_written": 0, "mvn_runs": 0, "completion_rejections": 0}
+    counts = {"turns": 0, "tool_calls": 0, "files_written": 0, "mvn_runs": 0, "completion_rejections": 0,
+              "own_file_rewrites": 0}
     written, pending = set(), []
     for _ in range(max_turns):
         if time.monotonic() > deadline:
@@ -252,11 +258,11 @@ def run(system_prompt, model_args, repo_root, deadline, max_turns=MAX_TURNS, com
             call_id = call["id"] if isinstance(call, dict) else call.id
             try:
                 args = json.loads(raw_args or "{}")
-                result = call_tool(repo_root, name, args)
+                result = call_tool(repo_root, name, args, written)
                 if name == "write_file":
                     counts["files_written"] += 1
-                    if is_test_file(args["path"]):
-                        written.add(args["path"])
+                    counts["own_file_rewrites"] += args["path"] in written
+                    written.add(args["path"])
                 if name == "run_mvn":
                     counts["mvn_runs"] += 1
                 content = result if isinstance(result, str) else json.dumps(result)
@@ -320,7 +326,8 @@ def main(argv=None):
     pathlib.Path(a.out).write_text(json.dumps({"final_text": final_text, "transcript": transcript}, indent=2))
     print(f"tester: turns={counts.get('turns', 0)} tool_calls={counts.get('tool_calls', 0)} "
           f"files_written={counts.get('files_written', 0)} mvn_runs={counts.get('mvn_runs', 0)} "
-          f"completion_rejections={counts.get('completion_rejections', 0)}")
+          f"completion_rejections={counts.get('completion_rejections', 0)} "
+          f"own_file_rewrites={counts.get('own_file_rewrites', 0)}")
     print(f"tester: result={status}")
     return 0 if status == "success" else 1
 
