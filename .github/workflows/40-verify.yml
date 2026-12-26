@@ -124,11 +124,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           HEAD_REF: ${{ github.head_ref || github.event.merge_group.head_ref }}
           BASE_REF: ${{ github.base_ref || github.event.merge_group.base_ref }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
           branch="${HEAD_REF#refs/heads/}"
+          pr="$PR_NUMBER"
           if [[ "$branch" =~ ^gh-readonly-queue/.+/pr-([0-9]+)-[0-9a-f]+$ ]]; then
-            branch=$(gh pr view "${BASH_REMATCH[1]}" -R "$GITHUB_REPOSITORY" --json headRefName --jq .headRefName)
+            pr="${BASH_REMATCH[1]}"
+            branch=$(gh pr view "$pr" -R "$GITHUB_REPOSITORY" --json headRefName --jq .headRefName)
           fi
           gh issue list -R "$GITHUB_REPOSITORY" --label work-item --state all --limit 1000 --json number,title > "$RUNNER_TEMP/issues.json"
           gh pr list -R "$GITHUB_REPOSITORY" --state merged --base "${BASE_REF#refs/heads/}" --limit 1000 \
@@ -136,7 +139,10 @@ jobs:
           for f in issues merged; do
             [ "$(jq length "$RUNNER_TEMP/$f.json")" -lt 1000 ] || { echo "::error::$f list hit the 1000 limit; scope would be incomplete"; exit 1; }
           done
-          python3 tools/acceptance_scope.py --branch "$branch" --base-specs base/docs/specs --head-specs docs/specs \
+          [[ "$pr" =~ ^[1-9][0-9]*$ ]] || { echo "::error::no pull request number"; exit 1; }
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$pr/files" --jq '.[] | .filename, (.previous_filename // empty)' > "$RUNNER_TEMP/changed.txt"
+          [ "$(wc -l < "$RUNNER_TEMP/changed.txt")" -lt 3000 ] || { echo "::error::file list hit the API limit"; exit 1; }
+          python3 tools/acceptance_scope.py --changed "$RUNNER_TEMP/changed.txt" --branch "$branch" --base-specs base/docs/specs --head-specs docs/specs \
             --issues "$RUNNER_TEMP/issues.json" --merged "$RUNNER_TEMP/merged.json" | tee -a "$GITHUB_OUTPUT"
 
   acceptance:
@@ -168,7 +174,7 @@ jobs:
         with: {persist-credentials: false}
       - if: env.SCOPE != ''
         uses: actions/setup-java@v4
-        with: {distribution: temurin, java-version: "21", cache: maven}
+        with: {distribution: temurin, java-version: "21"}
       - if: env.SCOPE != ''
         uses: actions/download-artifact@v4
         with: {name: app-jar, path: app-jar}
