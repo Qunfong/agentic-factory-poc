@@ -96,6 +96,25 @@ class ScoreTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "d1", msg=marker):
                 b.locate(DIFF, [{"id": "d1", "file": "src/A.java", "marker": marker}])
 
+    def test_a_marker_is_looked_up_in_added_lines_only(self):
+        diff = DIFF.replace("@@ -0,0 +1,4 @@\n+class A {\n", "@@ -1 +1,4 @@\n class A {\n")
+        with self.assertRaisesRegex(ValueError, "d1"):
+            b.locate(diff, [{"id": "d1", "file": "src/A.java", "marker": "class A"}])
+        self.assertEqual(b.locate(diff, [{"id": "d2", "file": "src/A.java", "marker": "int first"}])[0]["line"], 2)
+
+    def test_the_prefixes_models_put_on_paths_do_not_hide_a_catch(self):
+        defects = [{"id": "d1", "file": "src/A.java", "line": 2}]
+        for name in ("b/src/A.java", "a/src/A.java", "./src/A.java"):
+            self.assertEqual(b.score([at(2, name)], defects), (["d1"], 0), name)
+
+    def test_expected_defects_only_go_with_diff_files(self):
+        base = ["--config", "m", "--expected", "e.json"]
+        for sources in (["--repo", "o/r", "--pr", "1"], ["--repo", "o/r", "--pr", "1", "--diff-file", "d.diff"]):
+            env = {"AZURE_AI_V1_ENDPOINT": "http://not-https", "AZURE_OPENAI_API_KEY": "k"}
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()), \
+                    unittest.mock.patch.dict(os.environ, env):
+                b.main(base + sources)
+
     def test_findings_near_a_defect_catch_it_once_and_the_rest_are_extra(self):
         defects = [{"id": "d1", "file": "src/A.java", "line": 10}, {"id": "d2", "file": "src/A.java", "line": 40}]
         caught, extra = b.score([at(12), at(9), at(25), at(10, "src/B.java")], defects)

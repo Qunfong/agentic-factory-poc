@@ -31,7 +31,8 @@ def locate(diff, expected):
         elif text.startswith("@@"):
             line = int(text.split("+", 1)[1].split(",")[0].split(" ")[0])
         elif text.startswith(("+", " ")):
-            added.append((path, line, text[1:]))
+            if text.startswith("+"):
+                added.append((path, line, text[1:]))
             line += 1
     found = []
     for defect in expected:
@@ -43,7 +44,7 @@ def locate(diff, expected):
 
 
 def _points_at(finding, defect):
-    named, real = finding["file"], defect["file"]
+    named, real = finding["file"].removeprefix("./").removeprefix("a/").removeprefix("b/"), defect["file"]
     return ((named == real or real.endswith("/" + named))
             and finding["line_start"] - LINE_TOLERANCE <= defect["line"] <= finding["line_end"] + LINE_TOLERANCE)
 
@@ -142,6 +143,8 @@ def main(argv=None):
     a = p.parse_args(argv)
     if not (a.pr or a.diff_file) or (a.pr and not a.repo):
         p.error("give --diff-file, or --pr together with --repo")
+    if a.expected and (a.pr or not a.diff_file):
+        p.error("--expected scores planted defects: give it with --diff-file and without --pr")
     configs = [parse_config(c) for c in a.config]
     endpoint = os.environ.get("AZURE_AI_V1_ENDPOINT") or input("AZURE_AI_V1_ENDPOINT: ").strip()
     key = os.environ.get("AZURE_OPENAI_API_KEY") or getpass.getpass("AZURE_OPENAI_API_KEY (hidden): ").strip()
@@ -150,18 +153,18 @@ def main(argv=None):
     rows = []
     expected = json.loads(pathlib.Path(a.expected).read_text(encoding="utf-8")) if a.expected else None
     diffs = [(f"#{n}", lambda n=n: diff_of(a.repo, n)) for n in a.pr]
-    diffs += [(pathlib.Path(path).name, lambda path=path: pathlib.Path(path).read_text(encoding="utf-8")[:MAX_DIFF])
+    diffs += [(pathlib.Path(path).name, lambda path=path: pathlib.Path(path).read_text(encoding="utf-8"))
               for path in a.diff_file]
     for name, read in diffs:
         diff = read()
-        defects = locate(diff, expected) if expected else None
-        user = review_user("", diff)
+        defects = locate(diff, expected) if expected is not None else None
+        user = review_user("", diff[:MAX_DIFF])
         for config in configs:
             for _ in range(a.runs):
                 row = dict(run_once(config, system, user, send, a.timeout), source=name)
                 rows.append(row)
                 print(table_line(name, row), flush=True)
-                if defects and (quality := quality_line(row, defects)):
+                if defects is not None and (quality := quality_line(row, defects)):
                     print(quality, flush=True)
                 pathlib.Path(a.out).write_text(json.dumps(rows, indent=2), encoding="utf-8")
     print(f"findings per call are in {a.out}")
