@@ -1,7 +1,8 @@
-import os, pathlib, subprocess, sys, tempfile, unittest
+import contextlib, io, os, pathlib, subprocess, sys, tempfile, unittest
 
 TOOLS = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
+import check_paths  # noqa: E402
 from check_paths import Change, Policy, compile_glob, unsafe, violations  # noqa: E402
 
 BUILDER = ("--allow", "app/src/main/**")
@@ -45,6 +46,24 @@ class GlobTest(unittest.TestCase):
         for path in ("app/src/main/../../factory/x", "/etc/passwd", "app\\src\\main\\X.java", "a//b", "c:/x"):
             self.assertTrue(unsafe(path), path)
         self.assertEqual(unsafe("app/src/main/X.java"), "")
+
+
+class ModifyAllowedTest(unittest.TestCase):
+    PATH = "app/src/test/ATest.java"
+    POLICY = Policy((compile_glob("app/src/test/**"),), new_files_only=True, modify_allowed=frozenset({PATH}))
+
+    def reasons(self, status, path):
+        return violations([Change(status, (path,))], self.POLICY, frozenset({path}))
+
+    def test_only_a_modification_of_the_exact_path_is_exempt(self):
+        self.assertEqual(self.reasons("M", self.PATH), [])
+        self.assertTrue(self.reasons("M", "app/src/test/BTest.java"))
+        self.assertTrue(self.reasons("D", self.PATH))
+
+    def test_the_cli_refuses_a_glob_or_unsafe_value(self):
+        for value in ("app/src/test/**", "../x"):
+            with contextlib.redirect_stdout(io.TextIOWrapper(io.BytesIO(), encoding="utf-8")):
+                self.assertEqual(check_paths.main(["--base", "HEAD", "--modify-allowed", value]), 1, value)
 
 
 class ViolationsTest(unittest.TestCase):

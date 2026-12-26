@@ -50,6 +50,51 @@ class ValidateWritePathTest(unittest.TestCase):
         self.assertIsNotNone(tester_loop.validate_write_path(self.root, "app/src/test/java/Existing.java"))
 
 
+class WriteThroughLinkTest(unittest.TestCase):
+    def setUp(self):
+        repo, elsewhere = tempfile.TemporaryDirectory(), tempfile.TemporaryDirectory()
+        self.addCleanup(elsewhere.cleanup)
+        self.addCleanup(repo.cleanup)
+        self.root, self.outside = pathlib.Path(repo.name), pathlib.Path(elsewhere.name)
+        (self.root / "app/src/test/java").mkdir(parents=True)
+
+    def link_directory(self, link, target):
+        try:
+            link.symlink_to(target, target_is_directory=True)
+        except OSError as e:
+            if os.name != "nt":
+                self.skipTest(f"cannot create symlinks here: {e}")
+            import _winapi
+            _winapi.CreateJunction(str(target), str(link))
+        self.addCleanup(lambda: os.rmdir(link) if os.name == "nt" else link.unlink())
+
+    def assert_write_refused(self, path, own=frozenset()):
+        with self.assertRaises(tester_loop.ToolError):
+            tester_loop.write_file(self.root, path, "x", own)
+
+    def test_a_new_file_under_a_linked_directory_is_not_written_outside(self):
+        self.link_directory(self.root / "app/src/test/java/escape", self.outside)
+        self.assert_write_refused("app/src/test/java/escape/NewTest.java")
+        self.assert_write_refused("app/src/test/java/escape/deeper/NewTest.java")
+        self.assertEqual(list(self.outside.iterdir()), [])
+
+    def test_an_own_file_that_now_sits_behind_a_link_is_not_rewritten(self):
+        path = "app/src/test/java/escape/NewTest.java"
+        (self.outside / "NewTest.java").write_text("outside")
+        self.link_directory(self.root / "app/src/test/java/escape", self.outside)
+        self.assert_write_refused(path, own={path})
+        self.assertEqual((self.outside / "NewTest.java").read_text(), "outside")
+
+    def test_a_dangling_link_as_the_file_is_not_followed(self):
+        link = self.root / "app/src/test/java/NewTest.java"
+        try:
+            link.symlink_to(self.outside / "missing.java")
+        except OSError as e:
+            self.skipTest(f"cannot create symlinks here: {e}")
+        self.assert_write_refused("app/src/test/java/NewTest.java")
+        self.assertEqual(list(self.outside.iterdir()), [])
+
+
 class ResolveContainedTest(unittest.TestCase):
     """Cowork A1: read_file/list_files must not follow a symlink, direct or via an ancestor,
     out of the repo (e.g. to /proc/self/environ, leaking the model key into the transcript)."""
