@@ -7,16 +7,21 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(ReadingController.class)
+@Import(MeterService.class)
 class ReadingDeleteTest {
     @Autowired MockMvc mvc;
+    @Autowired MeterService meters;
 
     @Test
     @DisplayName("AC-F16-1: delete removes all readings for the meter and returns 204; others remain")
     void ac_f16_1_deletes_readings_for_meter_and_leaves_others() throws Exception {
+        meters.register("m_del_1", MeterType.ELECTRICITY);
+        meters.register("m_keep_1", MeterType.ELECTRICITY);
         // Arrange: post one reading for m_del and one for m_keep
         mvc.perform(post("/readings").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"meterId\":\"m_del_1\",\"takenAt\":\"2026-01-01T00:00:00Z\",\"kwh\":12.5}"))
@@ -49,6 +54,7 @@ class ReadingDeleteTest {
     @Test
     @DisplayName("AC-F16-1: delete is idempotent; repeated call returns 204")
     void ac_f16_1_delete_is_idempotent() throws Exception {
+        meters.register("m_idem_1", MeterType.ELECTRICITY);
         // Arrange: create one reading then delete it
         mvc.perform(post("/readings").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"meterId\":\"m_idem_1\",\"takenAt\":\"2026-01-03T00:00:00Z\",\"kwh\":1}"))
