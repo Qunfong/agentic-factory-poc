@@ -77,7 +77,7 @@ Routing lives in `factory/models.yaml`: Claude `claude-opus-5-5` through claude-
    - require the merge queue, which squashes too;
    - do not let agents (factory-bot) approve.
 5. **Environments:** `staging`; `production` with required reviewer = release owner and "prevent self-review".
-6. **Acceptance repo:** create a private repo from `acceptance-repo-example/`. Only the product owner and QA can write to it.
+6. **Acceptance repo:** create a private repo from `acceptance-repo-example/`. Only the product owner and QA can write to it. `python tools/write_scenarios.py <issue> --repo-dir <clone>` drafts a feature's scenarios for you to read and commit (ADR-0024).
 7. **Skills:** each agent loads only its charter's skills, pinned by hash in `factory/skills.lock.yaml`, via `tools/load_skills.py <role>`. Third-party skills are vendored at a reviewed commit by `tools/vendor_skills.sh`. No workflow installs a plugin.
 
 ### Bootstrap
