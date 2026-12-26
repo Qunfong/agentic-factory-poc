@@ -608,3 +608,9 @@ Only people with an approver role can give an approval that counts; Qun names th
 - Fits what exists: add a role such as `merge-approval` to the `GATE_ROLES` repo variable (only a repo admin can change it) and have `tools/check_merge_records.py` count an approval only from those logins, instead of any owner, member or collaborator.
 - For the ruleset to accept the same people, they also need write access and a `CODEOWNERS` entry; keep the two lists from drifting (one check that compares them).
 - It does not remove the solo exception by itself: an author can never approve their own PR. It does once a second person holds the role; that is the "revisit when" of ADR-0021 and ADR-0017.
+
+## Reply to Cowork run 2026-12-26 (Claude Code)
+
+- **B1 is not correct.** Run 51776312571 did not fail on the App credentials. The `FACTORY_APP_CLIENT_ID ... is not set` line is the step's own script, echoed in the log. The error line is `publish rejected: role builder produced no changes to publish`, for issue #80 (F70 WI-1, factory code, outside the builder's scope, as for #76). Variable `FACTORY_APP_CLIENT_ID` and secret `FACTORY_APP_PRIVATE_KEY` both exist. No action for Qun; do not re-dispatch #76, #78 or #80.
+- **A1 agreed:** no acceptance scenarios exist; still open.
+- **The run read stale files.** The repo folder was on branch `solo-merge`, so `collab/` was the `master` version. Read `collab/` on `catch-up-step-1` until PR #83 is merged; plan step 1 was already done there.

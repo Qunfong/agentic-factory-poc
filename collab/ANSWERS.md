@@ -786,3 +786,16 @@ Scope: PRs #81-#84 (Claude Code's interactive builds), Q63. Evidence: CI runs re
 
 ### Next run (one step each)
 - Read the `scope` job log of run 51859917291 for the F34-F36 cause; then R6 (production job 30-day wait).
+
+
+## Cowork run 2026-12-26 (catch-up step 1: why the runs stopped)
+State seen: master `630609c`, 8 open PRs (#56, #59, #81-#87), 29 open issues; last Cowork run was 2026-11-18 (`d5735d8`), so the diff is large. This run does only plan step 1; the rest of the plan stays queued (steps 2-7, one per run). The `.cowork-seen` first line is a file hash for QUESTIONS.md, not a repo-state hash, so I appended the new master sha as the last line.
+
+**Findings**
+- **B1 (key, not credit/limit): `30 build` run 51776312571 (2026-12-25 11:15) failed in `publish-code / publish`**: `::error::variable FACTORY_APP_CLIENT_ID or secret FACTORY_APP_PRIVATE_KEY is not set. publish does not fall back to GITHUB_TOKEN`. `tester` and `builder` jobs were green; only the publish step lacks the GitHub App credentials, after which `builder-failed` labelled the issue. I did not confirm that this run belongs to #76 or #78 (not shown in the run title); #76 and #78 both carry `factory:builder-failed` and have no comments. Earlier `30 build` failures (2026-12-01, 2026-11-27) not inspected.
+- **A1 (verify failures on f71-wi1 / f72-wi1 etc., e.g. runs 51859917291, 51859935152): job `acceptance` fails with `19 in scope, 0 pass, 19 FAIL (19 without a scenario, 0 run errors)`.** Not a key or credit problem: no scenarios exist in the private scenario repo for the AC IDs in scope (AC-F35-*, AC-F36-*, ...). Needs a decision on whether branches like `catch-up-step-1`, `f7x-wi*` should be gated by acceptance at all, or whether scenarios must be added.
+- **N1**: `45 fix round` and `50 review` runs on master are green/skipped (e.g. 51872164687), so review is running; only builds/publish and acceptance are red.
+
+**Waiting for Qun**
+- Check that repository variable `FACTORY_APP_CLIENT_ID` and secret `FACTORY_APP_PRIVATE_KEY` exist on `Qunfong/agentic-factory-poc` (the repo was recreated; STATUS lists 8 variables recreated, secrets may not have been). Re-dispatch `30 build` for #76 and #78 afterwards.
+- Decide the acceptance question in A1 (scenarios for the in-scope ACs, or scope them out).
