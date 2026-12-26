@@ -56,6 +56,7 @@ Every merge that used the admin bypass and every self-approved production deploy
 | 2026-12-26 | [PR #83](https://github.com/Qunfong/agentic-factory-poc/pull/83) admin merge via `tools/solo_merge.py` | collab notes, class E2, amber tier; reasons in the record on the PR |
 | 2026-12-26 | [PR #88](https://github.com/Qunfong/agentic-factory-poc/pull/88) admin merge via `tools/solo_merge.py` | tools/ work items go manual, class E2, red tier; reasons in the record on the PR |
 | 2026-12-26 | [run 51957308815](https://github.com/Qunfong/agentic-factory-poc/actions/runs/51957308815) production, self-approved | release of #92; Qun is the only reviewer; deploy step is an `echo` |
+| 2026-12-26 | [#94](https://github.com/Qunfong/agentic-factory-poc/pull/94) `--admin` squash (`5df0d76`) | E2, red tier: ADR-0022 scenario gate; finding #2 accepted as false positive; reviewers deepseek and openai, grok timed out |
 
 ## Setup log (2026-11-11)
 - **factory-bot App.** Created through the manifest flow.
