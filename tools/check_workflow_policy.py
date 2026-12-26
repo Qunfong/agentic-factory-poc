@@ -191,7 +191,7 @@ def publish_uses_only_the_pinned_app_token(workflows):
         return [f"{PUBLISH_FILE} is missing"]
     out = []
     for _, job_id, job in jobs({PUBLISH_FILE: wf}):
-        if holds_no_credential(job):
+        if holds_no_credential(job, wf.get("env") or {}):
             continue
         st = steps(job)
         mint = [i for i, s in enumerate(st) if uses(s, "actions/create-github-app-token@")]
