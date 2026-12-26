@@ -1,4 +1,5 @@
 import contextlib, io, json, os, pathlib, sys, tempfile, time, types, unittest
+from unittest import mock
 
 TOOLS = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
