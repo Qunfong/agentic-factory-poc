@@ -13,15 +13,15 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.Target;
 import java.math.BigDecimal;
 
-/** kwh has at most 12 integer digits and at most 6 decimal places; null is valid (@NotNull covers it). */
+/** kwh has at most 12 integer digits and at most 30 decimal places; null is valid (@NotNull covers it). */
 @Target({FIELD, PARAMETER, RECORD_COMPONENT})
 @Retention(RUNTIME)
 @Constraint(validatedBy = KwhBounds.Validator.class)
 public @interface KwhBounds {
     int INTEGER_DIGITS = 12;
-    int FRACTION_DIGITS = 6;
+    int FRACTION_DIGITS = 30;
 
-    String message() default "must have at most 12 integer digits and 6 decimal places";
+    String message() default "must have at most 12 integer digits and 30 decimal places";
     Class<?>[] groups() default {};
     Class<? extends Payload>[] payload() default {};
 

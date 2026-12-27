@@ -39,7 +39,7 @@ class BoundedInputTest {
     @ParameterizedTest
     @ValueSource(strings = {
             "1e999999999", "1e2147483647", "1e-999999999",
-            "1000000000000", "0.0000001", "1.5000000"
+            "1000000000000", "0.0000000000000000000000000000001", "1.5000000000000000000000000000000"
     })
     @Tag("AC-F142-1")
     void ac_f142_1_rejects_kwh_beyond_digit_limits_without_storing(String kwh) throws Exception {
@@ -66,7 +66,7 @@ class BoundedInputTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"999999999999.999999", "1E+11", "0.000001"})
+    @ValueSource(strings = {"999999999999.999999999999999999999999999999", "1E+11", "0.000000000000000000000000000001", "1.2000000000000000001"})
     @Tag("AC-F142-2")
     void ac_f142_2_accepts_and_round_trips_kwh_at_limits(String kwh) throws Exception {
         String meterId = registerNewMeter();
