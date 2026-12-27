@@ -9,7 +9,7 @@ $secrets = [ordered]@{
   'GEMINI_API_KEY'          = 'Gemini key from aistudio.google.com (Enter to skip)'
 }
 $vars = [ordered]@{
-  'AZURE_OPENAI_ENDPOINT'   = 'https://ai-services-qun.openai.azure.com'
+  'AZURE_OPENAI_ENDPOINT'   = [Environment]::GetEnvironmentVariable('AZURE_OPENAI_ENDPOINT', 'User')
 }
 
 function Read-Hidden($prompt) {
@@ -33,6 +33,7 @@ foreach ($name in $secrets.Keys) {
 foreach ($name in $vars.Keys) {
   $val = Read-Host "$name [$($vars[$name])]"
   if (-not $val) { $val = $vars[$name] }
+  if (-not $val) { Write-Host "  skipped $name"; continue }
   [Environment]::SetEnvironmentVariable($name, $val, 'User')
   Write-Host "  set $name = $val"
   if ($GitHub) { gh variable set $name --body $val | Out-Null; Write-Host "  set $name as GitHub variable" }

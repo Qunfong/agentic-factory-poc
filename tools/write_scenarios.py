@@ -18,9 +18,10 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 FACTORY_REPO = "Qunfong/agentic-factory-poc"
 PACKAGE = "com.example.acceptance"
 TIMEOUT_S = 300
+ATTEMPTS = 3
 APP_PROPERTY = 'System.getProperty("app.url"'
-ALLOWED_IMPORT = re.compile(r"(static\s+)?(java\.net\.|java\.util\.(?!logging)|java\.time\.|org\.junit\.jupiter\.)")
-ALLOWED_QUALIFIED = re.compile(r"java\.(net|util(?!\.logging)|time|lang(?!\.reflect|\.Process))\.")
+ALLOWED_IMPORT = re.compile(r"(static\s+)?(java\.net\.|java\.util\.(?!logging)|java\.time\.|java\.math\.|org\.junit\.jupiter\.)")
+ALLOWED_QUALIFIED = re.compile(r"java\.(net|util(?!\.logging)|time|math|lang(?!\.reflect|\.Process))\.")
 STRING_OR_COMMENT = re.compile(r'''("(?:\\.|[^"\\\n])*")|//[^\n]*|/\*.*?\*/''', re.S)
 FORBIDDEN = (r"\bjava\.(io|nio|lang\.reflect)\b", r"\b(ProcessBuilder|Runtime|ClassLoader|MethodHandles)\b",
              r"\bClass\.forName\b", r"\bjavax?\.(script|management)\b", r"\b(sun|jdk)\.\w+\.", r"\\u",
@@ -30,7 +31,8 @@ SYSTEM = """You write black-box acceptance tests for a running HTTP service, fro
 You have not seen the implementation. A test must fail when the behaviour is missing or done the trivial way.
 
 Answer with exactly one ```java block holding one compilable file:
-- package {package}; class {name}; JUnit 5; imports only from java.net, java.util, java.time and org.junit.jupiter.
+- package {package}; class {name}; JUnit 5; imports only from java.net, java.util, java.time, java.math and org.junit.jupiter.
+- Plain ASCII source with no \\u escapes anywhere, comments included; a file that has one is refused.
 - Read the base URL with System.getProperty("app.url", "http://localhost:8080") and use java.net.http.HttpClient.
 - For every criterion one or more @Test methods, each with @Tag("<criterion ID>") and @DisplayName quoting it.
 - The application is shared and never reset: create your own data with random ids, and compare totals by difference.
@@ -113,16 +115,39 @@ def public_readme():
                           encoding="utf-8", check=True).stdout
 
 
-def draft(family, issue, wanted, api):
+def drafter(family, issue, wanted, api):
     endpoint, key = responses_api.settings()
     os.environ.pop(responses_api.KEY_NAME, None)
     send = responses_api.sender(endpoint, "chat/completions", key)
     asked = "\n".join(f"{i}: {text}" for i, text in wanted)
-    answer = send({"model": family["model"].removeprefix("openai/"), "messages": [
-        {"role": "system", "content": SYSTEM.format(package=PACKAGE, name=class_name(issue))},
-        {"role": "user", "content": f"Acceptance criteria:\n{asked}\n\nHTTP API before this feature:\n{api}"}]},
-        family.get("timeout_s", TIMEOUT_S))
-    return source_of(answer["choices"][0]["message"]["content"])
+    messages = [{"role": "system", "content": SYSTEM.format(package=PACKAGE, name=class_name(issue))},
+                {"role": "user", "content": f"Acceptance criteria:\n{asked}\n\nHTTP API before this feature:\n{api}"}]
+
+    def draft(refused):
+        answer = send({"model": family["model"].removeprefix("openai/"), "messages": messages + retry_note(refused)},
+                      family.get("timeout_s", TIMEOUT_S))
+        return source_of(answer["choices"][0]["message"]["content"])
+
+    return draft
+
+
+def retry_note(refused):
+    if not refused:
+        return []
+    return [{"role": "user", "content": "Your previous draft was refused:\n" + "\n".join(refused)
+             + "\nWrite the whole file again so that none of these reasons applies."}]
+
+
+def accepted_draft(draft, issue, ids):
+    refusals = []
+    for _ in range(ATTEMPTS):
+        source = draft(refusals[-1] if refusals else [])
+        found = problems(source, issue, ids)
+        if not found:
+            return source
+        refusals.append(found)
+    report = "".join(f"\nattempt {n}:\n  " + "\n  ".join(found) for n, found in enumerate(refusals, 1))
+    raise ValueError("draft refused, nothing written:" + report)
 
 
 def maven(repo_dir, app_url):
@@ -158,10 +183,8 @@ def write(a):
 def create(repo_dir, target, issue, wanted):
     import yaml
     family = writer_family(yaml.safe_load((ROOT / "factory/models.yaml").read_text(encoding="utf-8")))
-    source = draft(family, issue, wanted, api_section(public_readme()))
-    found = problems(source, issue, [i for i, _ in wanted])
-    if found:
-        raise ValueError("draft refused, nothing written:\n  " + "\n  ".join(found))
+    draft = drafter(family, issue, wanted, api_section(public_readme()))
+    source = accepted_draft(draft, issue, [i for i, _ in wanted])
     target.parent.mkdir(parents=True, exist_ok=True)
     with open(target, "x", encoding="utf-8", newline="\n") as out:
         out.write(source)

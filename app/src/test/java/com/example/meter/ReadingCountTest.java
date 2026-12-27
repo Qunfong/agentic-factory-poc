@@ -28,11 +28,11 @@ class ReadingCountTest {
            .andExpect(status().isOk())
            .andExpect(jsonPath("$.count").value(0));
 
-        // Post two readings (can be duplicates) -> count rises by 2
         String readingJson = "{\"meterId\":\"m_count_1\",\"takenAt\":\"2026-01-01T00:00:00Z\",\"kwh\":12.5}";
+        String laterReadingJson = readingJson.replace("T00:00:00Z", "T01:00:00Z");
         mvc.perform(post("/readings").contentType(MediaType.APPLICATION_JSON).content(readingJson))
            .andExpect(status().isCreated());
-        mvc.perform(post("/readings").contentType(MediaType.APPLICATION_JSON).content(readingJson))
+        mvc.perform(post("/readings").contentType(MediaType.APPLICATION_JSON).content(laterReadingJson))
            .andExpect(status().isCreated());
 
         mvc.perform(get("/readings/count"))

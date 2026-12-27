@@ -173,6 +173,14 @@ class MergeRecordTest(unittest.TestCase):
     def test_a_bypass_without_a_record_fails(self):
         self.assertIn("without an approval", self.problem())
 
+    def test_the_failure_names_a_repair_that_the_check_then_accepts(self):
+        message = self.problem()
+        self.assertIn("PR #1 ", message)
+        self.assertIn("maintainer posts this comment on PR #1", message)
+        self.assertIn("re-run", message)
+        body = records.RECORD_RE.search(message).group(0)
+        self.assertIsNone(self.problem(comments=[{"user": {"login": "maintainer"}, "body": body}]))
+
     def test_an_approval_that_could_not_satisfy_the_ruleset_does_not_count(self):
         for review in (approval_by("stranger", association="NONE"),
                        approval_by("passer-by", association="CONTRIBUTOR"),
