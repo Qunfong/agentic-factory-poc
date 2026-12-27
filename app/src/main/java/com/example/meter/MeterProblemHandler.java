@@ -112,6 +112,15 @@ public class MeterProblemHandler extends ResponseEntityExceptionHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT).contentType(MediaType.APPLICATION_PROBLEM_JSON).body(problem);
     }
 
+    @ExceptionHandler
+    ResponseEntity<ProblemDetail> readingConflict(ReadingConflictException e) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
+        problem.setType(URI.create("/problems/reading-conflict"));
+        problem.setTitle("Reading conflict");
+        fillDetail(problem);
+        return ResponseEntity.status(HttpStatus.CONFLICT).contentType(MediaType.APPLICATION_PROBLEM_JSON).body(problem);
+    }
+
     private static void fillDetail(ProblemDetail problem) {
         if (problem.getDetail() == null) {
             problem.setDetail(problem.getTitle());

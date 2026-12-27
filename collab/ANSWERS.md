@@ -930,3 +930,25 @@ State seen: master `5df0d76` (was `b637271`; new: only #94 ADR-0022). Open: issu
 
 ### Next run (one step each)
 - Step 4: check #64, #52, #76, #78 and PRs #56, #59, #62, #65 state against master (#59 and #62 and #65 are already merged: verify and close with commit ids).
+
+## Cowork run 2026-12-27 (catch-up step 4: stuck work items and old PRs; master `dee6aa3`)
+State seen: master `dee6aa3` (was `5df0d76`; 20 new commits: F100/F107/F115 WI-1 merged, ADR-0024 hidden scenarios, reviewer swap, specs F119/F121). Open: issues #68, #119-#122, #127, #130; PRs #123, #124, #128, #131. Read from the API and CI logs, not STATUS. Not read this run: new QUESTIONS/STATUS sections, brief 019, the content of the new specs.
+
+**Step 4 closed with evidence**
+- **N1 #76** closed 2026-12-26; fix merged as `32c57e1` (F72 WI-1, #81). **#78** closed; fix merged as `c0906d1` (F71 WI-1, #82). Step 1 already showed the stop was builder scope, not key/credit/limit.
+- **N2 #64 / #52** closed 2026-12-25 by the merged PRs **#65** (`630609c`) and **#62** (`78ad84b`).
+- **N3 PR #59** merged as `83f826a`. **PR #56** was closed unmerged on 2026-12-26 with "Stale build; F7 WI-2 (#11) will be rebuilt from current master"; #11 is no longer open, so the rebuild is out of scope of this step (not verified that F7 WI-2 landed; AC-F7 tests are present in the build-test log).
+- Step 4 is therefore done. R-items R1, R3, R5, R6 and brief 013 A1/A2 are untouched by this run.
+
+**New findings (open PRs)**
+- **A1 PR #128 (F119 idempotent POST /readings), build-test red, run on head `c7478d5`.** Existing tests fail: `ReadingCountTest.ac_f21_1...` (expected 201, got 200) and `ReadingRangePageTest.ac_f33_2_stable_sort_equal_timestamps`. They post equal (meterId, takenAt) readings, which F119 now answers with 200. This is the case ADR for F71 describes (undeclared pre-existing tests failing): the spec change contradicts F21/F33 tests, so the work item needs either a spec amendment that names those tests/ACs or an escalation, not a builder fix of the tests (AGENTS.md: existing tests are ask-first). Not checked whether F119 `spec.md` lists these tests.
+- **A2 PR #131 (F121 overview page), `acceptance` failed on head `aee8aee`, `required` shows success.** The failing step is the artifact download (`digest-mismatch: error`, run-id 52046029073), not a scenario. Looks like infra/artifact handling, not the code. The PR is a wi PR, so by ADR-0022 `required` should be blocked; `mergeable_state` is `blocked`, consistent. I did not confirm why `required` reports success for the check-run list (possibly an earlier attempt). Verify before merging.
+- **N4** Verify on wi-130 (run 52046029073) failed while build-test on the head is green: same pattern, so the failure is the acceptance job only.
+
+**Waiting for Qun**
+- Decision on `concurrency` for the `production` job (R6), still open.
+- Decide for #128: amend F119 to name the F21/F33 tests, or reject.
+- Whether the `acceptance` digest-mismatch on #131 is a known infra issue.
+
+### Next run (one step each)
+- Step 3 remainder (R6 evidence on `60-release.yml`), then step 5 (brief 019).
