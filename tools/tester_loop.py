@@ -42,6 +42,9 @@ OUTPUT_TAIL_CHARS = 4000
 OUTPUT_TAIL_BYTES = 4 * OUTPUT_TAIL_CHARS
 READ_CHUNK_BYTES = 65536
 DRAIN_TIMEOUT_S = 10
+STOP_GRACE_S = CLEANUP_TIMEOUT_S + 5
+KILL_WAIT_S = 10
+KILL_SIGNAL = getattr(signal, "SIGKILL", signal.SIGTERM)
 DOCKER_FAILED = 125
 LIMIT_EXITS = (124, 137)
 BEGIN_MESSAGE = "Begin. Use only the tools provided; there is no shell, network or git access."
@@ -178,14 +181,33 @@ def keep_tail(stream, tail):
             del tail[:-OUTPUT_TAIL_BYTES]
 
 
-def kill_tree(proc):
-    if hasattr(os, "killpg"):
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-    proc.kill()
-    proc.wait()
+def signal_tree(proc, signum):
+    if not hasattr(os, "killpg"):
+        proc.send_signal(signum)
+        return
+    try:
+        os.killpg(proc.pid, signum)
+    except ProcessLookupError:
+        pass
+
+
+def stop_tree(proc):
+    signal_tree(proc, signal.SIGTERM)
+    try:
+        proc.wait(STOP_GRACE_S)
+    except subprocess.TimeoutExpired:
+        pass
+    signal_tree(proc, KILL_SIGNAL)
+    try:
+        proc.wait(KILL_WAIT_S)
+    except subprocess.TimeoutExpired as e:
+        raise ToolError("the maven sandbox could not be stopped") from e
+
+
+def drained(readers):
+    for reader in readers:
+        reader.join(DRAIN_TIMEOUT_S)
+    return not any(reader.is_alive() for reader in readers)
 
 
 def as_text(tail):
@@ -203,11 +225,12 @@ def run_keeping_tail(command, cwd, env, timeout):
     try:
         proc.wait(timeout)
     except BaseException:
-        kill_tree(proc)
+        stop_tree(proc)
+        drained(readers)
         raise
-    finally:
-        for reader in readers:
-            reader.join(DRAIN_TIMEOUT_S)
+    if not drained(readers):
+        signal_tree(proc, KILL_SIGNAL)
+        raise ToolError("the maven sandbox output did not close, so there is no test result")
     return subprocess.CompletedProcess(command, proc.returncode, *map(as_text, tails))
 
 
