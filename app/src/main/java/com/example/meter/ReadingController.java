@@ -13,6 +13,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
@@ -48,6 +49,8 @@ public class ReadingController {
     static final MediaType TEXT_CSV_UTF8 = new MediaType("text", "csv", StandardCharsets.UTF_8);
 
     private final List<Reading> readings = new CopyOnWriteArrayList<>();
+    // guards every write to readings (POST and DELETE); reads use snapshot iterators without it
+    private final Object writeLock = new Object();
     private final MeterService meters;
 
     public ReadingController(MeterService meters) {
@@ -55,11 +58,21 @@ public class ReadingController {
     }
 
     @PostMapping("/readings")
-    @ResponseStatus(HttpStatus.CREATED)
-    public Reading add(@Valid @RequestBody Reading reading) {
+    public ResponseEntity<Reading> add(@Valid @RequestBody Reading reading) {
         meters.find(reading.meterId()); // throws MeterNotFoundException (404) before anything is stored
-        readings.add(reading);
-        return reading;
+        synchronized (writeLock) { // check and add are one step under concurrent posts
+            Optional<Reading> stored = readings.stream()
+                    .filter(r -> r.meterId().equals(reading.meterId()) && r.takenAt().equals(reading.takenAt()))
+                    .findFirst();
+            if (stored.isEmpty()) {
+                readings.add(reading);
+                return ResponseEntity.status(HttpStatus.CREATED).body(reading);
+            }
+            if (stored.get().kwh().compareTo(reading.kwh()) == 0) {
+                return ResponseEntity.ok(stored.get());
+            }
+            throw new ReadingConflictException(stored.get());
+        }
     }
 
     @GetMapping("/readings")
@@ -155,6 +168,8 @@ public class ReadingController {
     @DeleteMapping("/readings")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteByMeter(@RequestParam String meterId) {
-        readings.removeIf(r -> r.meterId().equals(meterId));
+        synchronized (writeLock) {
+            readings.removeIf(r -> r.meterId().equals(meterId));
+        }
     }
 }
