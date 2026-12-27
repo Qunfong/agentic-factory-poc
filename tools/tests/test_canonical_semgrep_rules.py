@@ -17,6 +17,23 @@ JSON_FORM = json.dumps({"rules": [{"pattern": "foo($X);\n", "languages": ["java"
                                    "message": "A long message folded over two lines ‒ with non-ASCII", "id": "a.b"}]})
 
 
+SCALARS_YAML = """rules:
+- id: a
+  strings: [yes, no, on, off, Yes, OFF, y, 010, 1:30, 1_000, 2026-01-01, =, "true", "1e-07"]
+  booleans: [true, false, True, FALSE]
+  numbers: [0, -12, 1.5, 1e-07, 1.0e-07, 2E+3]
+  nulls: [null, Null, ~]
+  empty:
+"""
+
+SCALARS_JSON = """{"rules": [{"id": "a",
+  "strings": ["yes", "no", "on", "off", "Yes", "OFF", "y", "010", "1:30", "1_000", "2026-01-01", "=", "true", "1e-07"],
+  "booleans": [true, false, true, false],
+  "numbers": [0, -12, 1.5, 1e-07, 1e-07, 2E+3],
+  "nulls": [null, null, null],
+  "empty": null}]}"""
+
+
 class CanonicalRulesTest(unittest.TestCase):
     def run_tool(self, text):
         with tempfile.TemporaryDirectory() as tmp:
@@ -33,6 +50,13 @@ class CanonicalRulesTest(unittest.TestCase):
 
     def test_yaml_and_json_serialisations_give_identical_bytes(self):
         self.assertEqual(self.canonical(YAML_FORM), self.canonical(JSON_FORM))
+
+    def test_scalars_mean_the_same_in_both_serialisations(self):
+        self.assertEqual(self.canonical(SCALARS_YAML), self.canonical(SCALARS_JSON))
+
+    def test_json_is_read_as_json(self):
+        text = '{"rules":[{"id":"a","message":"tab\\there \\ud83d\\ude00"}]}'
+        self.assertEqual(json.loads(self.canonical(text)), json.loads(text))
 
     def test_registry_metadata_outside_the_rules_is_dropped(self):
         with_metadata = json.dumps({"missed": 181, **json.loads(JSON_FORM)})
@@ -53,7 +77,7 @@ class CanonicalRulesTest(unittest.TestCase):
 
     def test_anything_but_a_ruleset_fails_and_writes_nothing(self):
         for text in ("", "<html>503</html>", '{"error": "not found"}', "rules: []", "rules: nope",
-                     "rules:\n- id: a\n  since: 2026-01-01\n", "rules: [", "rules:\n- id: a\n  n: .nan\n",
+                     "rules: [", "rules:\n- id: a\n  n: .nan\n", '{"rules":[{"id":"a","n":NaN}]}',
                      "!!python/object/apply:os.system ['exit 0']"):
             with self.subTest(text=text):
                 done, out = self.run_tool(text)
