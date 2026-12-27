@@ -1,4 +1,4 @@
-import json, os, pathlib, re, shutil, subprocess, sys, tempfile, unittest, unittest.mock, uuid
+import io, json, os, pathlib, re, shutil, subprocess, sys, tempfile, unittest, unittest.mock, uuid
 
 TOOLS = pathlib.Path(__file__).resolve().parents[1]
 ROOT = TOOLS.parent
@@ -144,7 +144,13 @@ class CommandTest(Repo):
 
     def test_the_inner_deadline_fires_before_the_host_ones(self):
         self.assertLess(sandbox_mvn.TIMEOUT_S + sandbox_mvn.KILL_AFTER_S, sandbox_mvn.HOST_DEADLINE_S)
-        self.assertLess(sandbox_mvn.HOST_DEADLINE_S, tester_loop.MVN_TIMEOUT_S)
+        self.assertLess(sandbox_mvn.HOST_DEADLINE_S + sandbox_mvn.CLEANUP_TIMEOUT_S, tester_loop.MVN_TIMEOUT_S)
+
+    def test_a_cleanup_that_hangs_is_still_reported_as_a_limit(self):
+        command = sandbox_mvn.offline_maven(self.app, COMPILE)
+        expired = subprocess.TimeoutExpired(command, 1)
+        with unittest.mock.patch.object(sandbox_mvn.subprocess, "run", side_effect=[expired, expired]):
+            self.assertEqual(sandbox_mvn.run_with_deadline(command), 124)
 
     def test_only_the_fetch_has_network(self):
         command = sandbox_fetch.fetch_command(self.app)
@@ -154,17 +160,64 @@ class CommandTest(Repo):
 class TesterLoopUsesTheSandboxTest(unittest.TestCase):
     def run_with_exit(self, code):
         done = subprocess.CompletedProcess([], code, "", "")
-        with unittest.mock.patch.object(tester_loop.subprocess, "run", return_value=done) as run:
+        with unittest.mock.patch.object(tester_loop, "run_keeping_tail", return_value=done) as run:
             tester_loop.run_mvn(ROOT, COMPILE)
         return run.call_args.args[0]
 
-    def test_run_mvn_goes_through_the_sandbox(self):
-        self.assertEqual(self.run_with_exit(0), [sys.executable, str(TOOLS / "sandbox_mvn.py"), *COMPILE])
+    def test_run_mvn_goes_through_the_installed_sandbox(self):
+        self.assertEqual(self.run_with_exit(0), [str(tester_loop.SANDBOX), *COMPILE])
+
+    def test_the_wrapper_is_the_one_the_workflow_installs_outside_any_checkout(self):
+        self.assertEqual(tester_loop.SANDBOX.as_posix(), "/usr/local/bin/sandbox-mvn")
+        self.assertFalse(tester_loop.SANDBOX.resolve().is_relative_to(ROOT.resolve()))
+
+    def test_a_wrapper_that_resolves_inside_the_checkout_is_never_started(self):
+        inside = TOOLS / "sandbox_mvn.py"
+        with unittest.mock.patch.object(tester_loop, "SANDBOX", inside), \
+                unittest.mock.patch.object(tester_loop, "run_keeping_tail") as run, \
+                self.assertRaisesRegex(tester_loop.ToolError, "inside the checkout"):
+            tester_loop.run_mvn(ROOT, COMPILE)
+        run.assert_not_called()
+
+    def test_a_missing_wrapper_is_not_reported_as_a_test_result(self):
+        with unittest.mock.patch.object(tester_loop, "SANDBOX", ROOT.parent / "no-such-sandbox"), \
+                self.assertRaisesRegex(tester_loop.ToolError, "could not start"):
+            tester_loop.run_mvn(ROOT, COMPILE)
 
     def test_a_sandbox_that_cannot_start_or_hits_a_limit_is_not_reported_as_a_test_result(self):
         for code in (124, 125, 137):
             with self.subTest(code=code), self.assertRaises(tester_loop.ToolError):
                 self.run_with_exit(code)
+
+
+class OutputTailTest(unittest.TestCase):
+    def run_python(self, code, timeout=60):
+        return tester_loop.run_keeping_tail([sys.executable, "-c", code], ROOT, dict(os.environ), timeout)
+
+    def test_only_the_end_of_each_stream_is_kept(self):
+        done = self.run_python("import sys\n"
+                               "for stream, end in ((sys.stdout, 'out-end'), (sys.stderr, 'err-end')):\n"
+                               "    stream.write('x' * 2_000_000 + end)\n"
+                               "sys.exit(3)")
+        self.assertEqual(done.returncode, 3)
+        for text, end in ((done.stdout, "out-end"), (done.stderr, "err-end")):
+            self.assertEqual(len(text), tester_loop.OUTPUT_TAIL_CHARS)
+            self.assertTrue(text.endswith(end))
+
+    def test_the_buffer_never_grows_past_its_bound(self):
+        sizes = []
+
+        class Recording(bytearray):
+            def __delitem__(self, key):
+                super().__delitem__(key)
+                sizes.append(len(self))
+
+        tester_loop.keep_tail(io.BytesIO(b"x" * 1_000_000), Recording())
+        self.assertEqual(max(sizes), tester_loop.OUTPUT_TAIL_BYTES)
+
+    def test_a_process_past_the_timeout_is_stopped(self):
+        with self.assertRaises(subprocess.TimeoutExpired):
+            self.run_python("import time; time.sleep(60)", timeout=1)
 
 
 class ShellGrantPolicyTest(unittest.TestCase):
@@ -210,6 +263,12 @@ class BuildWorkflowTest(unittest.TestCase):
         self.assertIn("/usr/local/bin/sandbox-mvn", steps[1]["run"])
         self.assertIn("tools/sandbox_fetch.py", steps[1]["run"])
         self.assertLess(1, next(i for i, s in enumerate(steps) if policy.is_agent_step(s)))
+
+    def test_the_tester_installs_the_sandbox_from_the_workflow_commit_before_the_branch_checkout(self):
+        steps = self.jobs["tester"]["steps"]
+        self.assertEqual(steps[0]["with"]["ref"], "${{ github.workflow_sha }}")
+        self.assertIn("sudo -n install -m 755 tools/sandbox_mvn.py /usr/local/bin/sandbox-mvn", steps[1]["run"])
+        self.assertEqual(steps[2]["with"]["ref"], "${{ needs.prepare.outputs.base_sha }}")
 
     def test_both_agent_jobs_fetch_from_the_workflow_commit(self):
         for job in ("tester", "builder"):

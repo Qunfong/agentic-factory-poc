@@ -193,7 +193,7 @@ class RunMvnEnvTest(unittest.TestCase):
     def test_the_model_api_key_is_removed_from_run_mvns_environment(self):
         captured = {}
 
-        def fake_run(cmd, cwd, env, capture_output, text, timeout):
+        def fake_run(cmd, cwd, env, timeout):
             captured["env"] = env
             class R:
                 returncode = 0
@@ -203,23 +203,23 @@ class RunMvnEnvTest(unittest.TestCase):
 
         os.environ["AZURE_OPENAI_API_KEY"] = "super-secret"
         self.addCleanup(lambda: os.environ.pop("AZURE_OPENAI_API_KEY", None))
-        real_run = tester_loop.subprocess.run
-        tester_loop.subprocess.run = fake_run
+        real_run = tester_loop.run_keeping_tail
+        tester_loop.run_keeping_tail = fake_run
         try:
             tester_loop.run_mvn(pathlib.Path("."), ["-B", "-q", "-f", "app/pom.xml", "test-compile"])
         finally:
-            tester_loop.subprocess.run = real_run
+            tester_loop.run_keeping_tail = real_run
         self.assertNotIn("AZURE_OPENAI_API_KEY", captured["env"])
 
     def test_a_disallowed_argument_never_reaches_subprocess(self):
         calls = []
-        real_run = tester_loop.subprocess.run
-        tester_loop.subprocess.run = lambda *a, **k: calls.append((a, k))
+        real_run = tester_loop.run_keeping_tail
+        tester_loop.run_keeping_tail = lambda *a, **k: calls.append((a, k))
         try:
             with self.assertRaises(tester_loop.ToolError):
                 tester_loop.run_mvn(pathlib.Path("."), ["-B", "-q", "-f", "app/pom.xml", "install"])
         finally:
-            tester_loop.subprocess.run = real_run
+            tester_loop.run_keeping_tail = real_run
         self.assertEqual(calls, [])
 
 
