@@ -101,7 +101,8 @@ jobs:
           prompt: "${{ format('Follow the instructions in the file {0}. Feature number: {1}.', env.PROMPT_FILE, github.event.issue.number) }}"
           claude_args: >-
             --model claude-opus-5-5 --max-turns 40
-            --allowedTools "Read,Glob,Grep,Skill,Write(docs/specs/F${{ github.event.issue.number }}/**),Edit(docs/specs/F${{ github.event.issue.number }}/**),Write(docs/adr/proposed-*.md),Edit(docs/adr/proposed-*.md),Bash(git status),Bash(git diff:*)"
+            --allowedTools "Read,Glob,Grep,Skill,Write(docs/specs/F${{ github.event.issue.number }}/**),Edit(docs/specs/F${{ github.event.issue.number }}/**),Write(docs/adr/proposed-*.md),Edit(docs/adr/proposed-*.md)"
+            --disallowedTools "Bash(mvn:*),Bash(git:*),Bash(gh:*),Bash(echo:*),Bash(cat:*),Bash(ls:*),Bash(pwd:*),Bash(head:*),Bash(tail:*),Bash(grep:*),Bash(find:*),Bash(wc:*),Bash(which:*),Bash(diff:*),Bash(stat:*),Bash(du:*),Bash(cd:*),Read(//proc/**),Edit(.claude/**),Write(.claude/**),Edit(.git/**),Write(.git/**)"
       - name: Hand over the change as a patch (publish guards, commits and pushes it)
         env:
           BASE_SHA: ${{ needs.prepare.outputs.base_sha }}
