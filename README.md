@@ -102,11 +102,14 @@ Run the meter service with `mvn -f app/pom.xml spring-boot:run`. It listens on `
 | `GET /readings?meterId={id}` | 200 OK, JSON array ordered by `takenAt` (empty if none). Optional `from`, `to` (instants, inclusive), `page` (from 0), `size` (1 to 100, default 20). Without `meterId`: all meters | 400: invalid `from`, `to`, `page` or `size` |
 | `GET /readings/latest?meterId={id}` | 200 OK, the newest reading | 400: `meterId` missing. 404: meter not registered, or no reading (`/problems/reading-not-found`) |
 | `GET /meters/{id}/consumption?from={date}&to={date}` | 200 OK, `[{"date", "kwh"}]`, one entry per UTC date | 400: date missing or not `YYYY-MM-DD`, `from` after `to`, or more than 31 dates. 404: meter not registered |
+| `GET /meters/{id}/cost?month={YYYY-MM}` | 200 OK, `{"meterId", "month", "tariffVersion", "currency", "kwh", "unroundedAmount", "amount", "bands"}` for an `electricity` or `ev_charger` meter; `bands` is `[{"band": "day", ...}, {"band": "night", ...}]` with `kwh`, `rate`, `amount`. Money values are decimal strings; only `amount` is rounded (half up, 2 decimals). Month and band are in Europe/Amsterdam time; night is Saturday, Sunday, or 23:00 to 07:00 | 400: `month` missing or not `YYYY-MM`. 404: meter not registered. 422: meter type not priced, or month before the first tariff version (`/problems/no-tariff`) |
 | `GET /readings/export` | 200 OK, all readings as CSV (`meterId,timestamp,value`) | none specific |
 | `GET /overview.html` | 200 OK, read-only overview page | none specific |
 | `GET /readings/count` | 200 OK, `{"count": n}` | none specific |
 | `GET /readings/count?meterId={id}` | 200 OK, `{"count": n}` for that meter (0 if none) | 404: meter not registered (`/problems/meter-not-found`) |
 | `DELETE /readings?meterId={id}` | 204 No Content, also when the meter has no readings | 400: `meterId` parameter missing |
+
+Cost months are Europe/Amsterdam calendar months, while daily consumption uses UTC dates. A reading at `2026-03-31T22:30:00Z` is on 2026-03-31 in `/consumption` but is billed in `2026-04` by `/cost`.
 
 Register a meter:
 
