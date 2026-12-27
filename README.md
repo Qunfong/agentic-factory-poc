@@ -9,9 +9,9 @@ Run the meter service with `mvn -f app/pom.xml spring-boot:run`. It listens on `
 
 | Endpoint | Success | Errors |
 | --- | --- | --- |
-| `POST /meters` | 201 Created, body `{"id", "type", "unit"}` | 400: `id` blank or missing, `type` missing or unknown (`electricity`, `solar`, `ev_charger`, `gas`, `battery`, `transformer`; case-sensitive), or unreadable JSON. 409: `id` already registered (`/problems/meter-already-registered`) |
+| `POST /meters` | 201 Created, body `{"id", "type", "unit"}` | 400: `id` blank, missing or longer than 64 characters, `type` missing or unknown (`electricity`, `solar`, `ev_charger`, `gas`, `battery`, `transformer`; case-sensitive), or unreadable JSON. 409: `id` already registered (`/problems/meter-already-registered`) |
 | `GET /meters` | 200 OK, JSON array of `{"id", "type", "unit"}` ordered by `id` (empty if none) | none specific |
-| `POST /readings` | 201 Created, body echoes the reading | 400: `meterId` blank or missing, `takenAt` missing or not an ISO-8601 instant, `kwh` missing or negative, or unreadable JSON |
+| `POST /readings` | 201 Created, body echoes the reading | 400: `meterId` blank, missing or longer than 64 characters, `takenAt` missing, not an ISO-8601 instant or outside `0000-01-01T00:00:00Z`..`9999-12-31T23:59:59Z`, `kwh` missing, negative, or with more than 12 integer digits or 6 decimal places, or unreadable JSON |
 | `GET /readings?meterId={id}` | 200 OK, JSON array of readings (empty if none) | 400: `meterId` parameter missing |
 | `GET /readings/count` | 200 OK, `{"count": n}` | none specific |
 | `GET /readings/count?meterId={id}` | 200 OK, `{"count": n}` for that meter (0 if none) | 404: meter not registered (`/problems/meter-not-found`) |
