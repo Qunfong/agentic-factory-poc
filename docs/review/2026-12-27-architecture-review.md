@@ -94,7 +94,7 @@ Checked: `code`. Meters and readings live in memory: a restart loses everything,
 
 ## Recommended next steps
 
-1. Fix the keys: build ADR-0011 (environment limited to `master`) or accept ADR-0028 explicitly.
+1. Keys: ADR-0028 accepted on 2026-12-27. Build the `master`-only environment before a second person gets write access or outsiders are asked to install the factory.
 2. Make `acceptance` green or meaningful: write the missing scenarios or retire those ACs, then gate the whole scope.
 3. Write a durable run ledger with model, tokens and cost. The product plan's experiment depends on it (phase 1).
 4. Build `FACTORY_PAUSED` and set spend budgets at the providers.

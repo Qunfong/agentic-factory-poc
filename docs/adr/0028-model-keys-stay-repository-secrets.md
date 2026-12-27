@@ -1,6 +1,6 @@
 # ADR-0028: Model keys stay repository secrets until the environment of ADR-0011 is built
 
-- **Status:** Proposed. Records what runs today; rejecting it means building ADR-0011
+- **Status:** Accepted (@Qunfong, 2026-12-27): the risk is taken knowingly. Supersedes ADR-0011
 - **Date:** 2026-12-27
 - **Modules:** agent and review workflows, `tools/bootstrap.sh`
 

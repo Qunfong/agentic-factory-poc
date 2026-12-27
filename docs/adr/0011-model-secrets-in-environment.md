@@ -1,6 +1,6 @@
 # ADR-0011: Model secrets live in a `master`-only environment
 
-- **Status:** Accepted (@Qunfong, ANSWERS Q50, 2026-11-12); applied on the snapshot repo
+- **Status:** Superseded by ADR-0028 (2026-12-27). Was: Accepted (@Qunfong, ANSWERS Q50, 2026-11-12); applied on the snapshot repo
 - **Date:** 2026-11-12
 - **Decision makers:** @Qunfong
 - **Confidence:** not stated

@@ -14,7 +14,7 @@ Factory decisions (0002 and up) are written by the Cowork design session from `c
 | 0008 | [Go public from a fresh one-commit snapshot, behind an authorize gate](0008-public-repo-from-fresh-snapshot.md) | Accepted | repo, bootstrap, all agent workflows |
 | 0009 | [Pin everything a gate depends on](0009-supply-chain-pinning.md) | Proposed | 40-verify, `tools/requirements*.txt` |
 | 0010 | [The tester runs as a LiteLLM tool loop that writes no transcript to logs](0010-tester-without-public-transcript.md) | Accepted (built) | 30-build |
-| 0011 | [Model secrets live in a `master`-only environment](0011-model-secrets-in-environment.md) | Accepted, **not built**; see 0028 | agent workflows, bootstrap |
+| 0011 | [Model secrets live in a `master`-only environment](0011-model-secrets-in-environment.md) | Superseded by 0028, never built | agent workflows, bootstrap |
 | 0012 | [Each agent loads only its charter's skills, pinned by hash; own skills before vendored ones](0012-lean-pinned-skills.md) | Proposed | `factory/charters`, `factory/skills*` |
 | 0013 | [The `required` check must come from GitHub Actions, and merges are squash-only](0013-ruleset-tightenings.md) | Accepted (after the merge) | bootstrap, rulesets |
 | 0014 | [Production deploys fail closed when the environment has no required reviewer](0014-production-fails-closed-without-reviewer.md) | Accepted | 60-release, bootstrap |
@@ -31,7 +31,7 @@ Factory decisions (0002 and up) are written by the Cowork design session from `c
 | 0025 | [Model-written Maven runs in a container without network, and agents get no shell](0025-model-written-maven-runs-in-a-sandbox.md) | Proposed | `tools/sandbox_*.py`, 30-build |
 | 0026 | [A maintainer's review comments start a builder fix round](0026-maintainer-feedback-starts-a-fix-round.md) | Proposed | 46-feedback, `tools/feedback.py` |
 | 0027 | [A work item that declares `tools/` paths is built by a person](0027-tools-work-items-are-manual.md) | Proposed | `tools/route_work_item.py`, 30-build |
-| 0028 | [Model keys stay repository secrets until ADR-0011 is built](0028-model-keys-stay-repository-secrets.md) | Proposed | agent workflows, bootstrap |
+| 0028 | [Model keys stay repository secrets until ADR-0011 is built](0028-model-keys-stay-repository-secrets.md) | Accepted | agent workflows, bootstrap |
 | 0029 | [A public demo on Vercel deploys from `master` outside the release gate](0029-public-demo-deploys-outside-the-release-gate.md) | Proposed | `app/vercel.json`, `app/Dockerfile.vercel` |
 
 Proposed ADRs from the spec writer arrive as `proposed-*.md` in a spec PR; the tech lead accepts them at the plan gate.

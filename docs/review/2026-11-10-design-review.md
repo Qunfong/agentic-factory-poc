@@ -95,6 +95,6 @@ Status column added 2026-12-27, checked against code and repository settings; se
 |---|---|---|---|---|
 | H | 10-spec:70-73, 30-build:73-80 | Pushes and PRs made with GITHUB_TOKEN don't trigger workflows, so verify, fix-round and review never fire for factory PRs. | Use a GitHub App installation token | Done |
 | M | all workflows | Third-party actions are pinned by tag. `litellm` is unpinned and runs with all keys. | Pin actions to SHAs and pin pip packages | Done: actions by SHA, pip by hash |
-| M | README:34,55 | Promises "scoped secrets per job", but all secrets are repo-level. | Put keys in environments used only by the jobs that need them | **Open** (ADR-0028) |
+| M | README:34,55 | Promises "scoped secrets per job", but all secrets are repo-level. | Put keys in environments used only by the jobs that need them | **Accepted risk** (ADR-0028) |
 | L | 40, 45, 50 | No concurrency or cancel-on-update. | Add `concurrency: verify-${{ github.ref }}` | **Open** for 40, 45, 50 |
 | ? | 10-spec:49, 30-build:41,57 | Action input names couldn't be checked offline. | Check against each `action.yml` at the pinned SHA | Done: covered by live runs (not re-checked here) |
