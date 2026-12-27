@@ -1,4 +1,4 @@
-import io, json, os, pathlib, re, shutil, subprocess, sys, tempfile, unittest, unittest.mock, uuid
+import contextlib, io, json, os, pathlib, re, shutil, signal, subprocess, sys, tempfile, unittest, unittest.mock, uuid
 
 TOOLS = pathlib.Path(__file__).resolve().parents[1]
 ROOT = TOOLS.parent
@@ -137,7 +137,7 @@ class CommandTest(Repo):
     def test_a_build_past_the_host_deadline_has_its_container_removed(self):
         command = sandbox_mvn.offline_maven(self.app, COMPILE)
         expired = subprocess.TimeoutExpired(command, 1)
-        with unittest.mock.patch.object(sandbox_mvn.subprocess, "run", side_effect=[expired, None]) as run:
+        with unittest.mock.patch.object(sandbox_mvn.subprocess, "run", side_effect=[expired, subprocess.CompletedProcess([], 0, "", "")]) as run:
             self.assertEqual(sandbox_mvn.run_with_deadline(command), 124)
         self.assertEqual(run.call_args.args[0],
                          ["docker", "rm", "--force", command[command.index("--name") + 1]])
@@ -151,6 +151,44 @@ class CommandTest(Repo):
         expired = subprocess.TimeoutExpired(command, 1)
         with unittest.mock.patch.object(sandbox_mvn.subprocess, "run", side_effect=[expired, expired]):
             self.assertEqual(sandbox_mvn.run_with_deadline(command), 124)
+
+    def run_past_the_deadline(self, removal):
+        command = sandbox_mvn.offline_maven(self.app, COMPILE)
+        expired = subprocess.TimeoutExpired(command, 1)
+        stderr = io.StringIO()
+        with unittest.mock.patch.object(sandbox_mvn.subprocess, "run", side_effect=[expired, removal]), \
+                contextlib.redirect_stderr(stderr):
+            code = sandbox_mvn.run_with_deadline(command)
+        return code, stderr.getvalue()
+
+    def test_a_removal_that_docker_rejects_is_reported(self):
+        code, said = self.run_past_the_deadline(subprocess.CompletedProcess([], 1, "", "daemon is not running"))
+        self.assertEqual(code, 124)
+        self.assertIn("could not be removed", said)
+
+    def test_a_removal_that_cannot_start_is_reported(self):
+        code, said = self.run_past_the_deadline(OSError("no docker"))
+        self.assertEqual(code, 124)
+        self.assertIn("could not be removed", said)
+
+    def test_a_container_that_is_already_gone_is_not_a_failed_removal(self):
+        code, said = self.run_past_the_deadline(
+            subprocess.CompletedProcess([], 1, "", "Error response from daemon: No such container: x"))
+        self.assertEqual(code, 124)
+        self.assertNotIn("could not be removed", said)
+
+    def test_a_stopped_wrapper_still_removes_its_container(self):
+        command = sandbox_mvn.offline_maven(self.app, COMPILE)
+        removed = subprocess.CompletedProcess([], 0, "", "")
+        with unittest.mock.patch.object(sandbox_mvn.subprocess, "run", side_effect=[SystemExit(124), removed]) as run, \
+                self.assertRaises(SystemExit):
+            sandbox_mvn.run_with_deadline(command)
+        self.assertEqual(run.call_args.args[0][:3], ["docker", "rm", "--force"])
+
+    def test_a_termination_signal_unwinds_the_wrapper(self):
+        with self.assertRaises(SystemExit) as stopped:
+            sandbox_mvn.stop_on_signal(signal.SIGTERM, None)
+        self.assertEqual(stopped.exception.code, 124)
 
     def test_only_the_fetch_has_network(self):
         command = sandbox_fetch.fetch_command(self.app)
@@ -218,6 +256,50 @@ class OutputTailTest(unittest.TestCase):
     def test_a_process_past_the_timeout_is_stopped(self):
         with self.assertRaises(subprocess.TimeoutExpired):
             self.run_python("import time; time.sleep(60)", timeout=1)
+
+
+class StoppingTheSandboxTest(unittest.TestCase):
+    def stop(self, waits):
+        proc = unittest.mock.Mock()
+        proc.wait.side_effect = waits
+        with unittest.mock.patch.object(tester_loop, "signal_tree") as sent:
+            tester_loop.stop_tree(proc)
+        return proc, [call.args[1] for call in sent.call_args_list]
+
+    def test_the_wrapper_is_asked_to_stop_before_it_is_killed(self):
+        proc, sent = self.stop([0, 0])
+        self.assertEqual(sent, [signal.SIGTERM, tester_loop.KILL_SIGNAL])
+        self.assertGreater(proc.wait.call_args_list[0].args[0], sandbox_mvn.CLEANUP_TIMEOUT_S)
+
+    def test_no_wait_is_unbounded(self):
+        expired = subprocess.TimeoutExpired([], 1)
+        proc = unittest.mock.Mock()
+        proc.wait.side_effect = [expired, expired]
+        with unittest.mock.patch.object(tester_loop, "signal_tree"), \
+                self.assertRaisesRegex(tester_loop.ToolError, "could not be stopped"):
+            tester_loop.stop_tree(proc)
+        self.assertTrue(all(call.args[0] > 0 for call in proc.wait.call_args_list))
+
+    @unittest.skipUnless(hasattr(os, "killpg"), "needs POSIX process groups")
+    def test_a_timed_out_process_gets_to_clean_up(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            marker = pathlib.Path(tmp) / "cleaned"
+            code = ("import pathlib, signal, sys, time\n"
+                    "def clean(*_):\n"
+                    f"    pathlib.Path({str(marker)!r}).write_text('yes')\n"
+                    "    sys.exit(0)\n"
+                    "signal.signal(signal.SIGTERM, clean)\n"
+                    "time.sleep(60)")
+            with self.assertRaises(subprocess.TimeoutExpired):
+                tester_loop.run_keeping_tail([sys.executable, "-c", code], ROOT, dict(os.environ), 2)
+            self.assertTrue(marker.exists())
+
+    def test_output_that_never_closes_is_not_reported_as_a_result(self):
+        code = ("import subprocess, sys\n"
+                "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(10)'])")
+        with unittest.mock.patch.object(tester_loop, "DRAIN_TIMEOUT_S", 1), \
+                self.assertRaisesRegex(tester_loop.ToolError, "did not close"):
+            tester_loop.run_keeping_tail([sys.executable, "-c", code], ROOT, dict(os.environ), 30)
 
 
 class ShellGrantPolicyTest(unittest.TestCase):
