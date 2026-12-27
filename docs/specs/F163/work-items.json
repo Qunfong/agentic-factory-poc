@@ -1,0 +1,18 @@
+[
+  {
+    "id": "WI-1",
+    "title": "Versioned tariffs.yaml validated at startup (strict quoted-decimal rates, YYYY-MM effectiveFrom, unique versions, known meter types; error names the entry) and GET /tariffs in billing.TariffController returning currency EUR and every rate as a JSON string",
+    "ac_ids": ["AC-F163-1", "AC-F163-2"],
+    "no_scenario": ["AC-F163-2"],
+    "no_scenario_reason": "AC-F163-2 is about the application failing to start on an invalid tariffs.yaml; a running app cannot be reached over HTTP in that state, and the hidden scenarios run against the shipped file. Covered by unit tests on Tariffs.parse.",
+    "paths": [
+      "app/src/main/java/com/example/meter/billing/TariffController.java",
+      "app/src/main/java/com/example/meter/billing/Tariffs.java",
+      "app/src/main/java/com/example/meter/billing/InvalidTariffFileException.java",
+      "app/src/main/resources/tariffs.yaml",
+      "app/src/test/java/com/example/meter/billing/TariffsTest.java",
+      "README.md"
+    ],
+    "depends_on": []
+  }
+]
