@@ -1,0 +1,8 @@
+# Tariffs per kWh in EUR. Add a new version for a new month; never edit a version once a month it covers has been billed.
+# Rates must be quoted decimal strings ("0.30"), effectiveFrom a month (2026-01).
+versions:
+  - effectiveFrom: "2026-01"
+    rates:
+      electricity: {day: "0.30", night: "0.21"}
+      ev_charger:  {day: "0.34", night: "0.24"}
+      solar:       {day: "0.08", night: "0.08"}
