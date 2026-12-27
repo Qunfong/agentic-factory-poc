@@ -48,11 +48,14 @@ def merge_rows(base, ours, theirs):
 
 
 def resolve(text):
-    out, sides, side, found = [], None, None, False
+    out, sides, side, found, fenced = [], None, None, False, False
     for line in text.splitlines(keepends=True):
         if sides is None and line.startswith("<<<<<<< "):
+            if fenced:
+                return None
             sides, side, found = {"ours": [], "base": [], "theirs": []}, "ours", True
         elif sides is None:
+            fenced ^= line.lstrip().startswith(("```", "~~~"))
             out.append(line)
         elif line.startswith("||||||| "):
             side = "base"
@@ -70,21 +73,21 @@ def resolve(text):
 
 
 def paths(where, *args):
-    return set(git(where, "diff", "--name-only", "-z", *args).stdout.split("\0")) - {""}
+    return set(git(where, "diff", "--name-only", "--no-renames", "-z", *args).stdout.split("\0")) - {""}
 
 
 def own_file(worktree, path):
     return not path.is_symlink() and path.is_file() and path.resolve().parent == worktree.resolve()
 
 
-def resolve_readme(worktree):
+def resolve_readme(worktree, base=BASE):
     path = worktree / README
     merged = resolve(path.read_bytes().decode("utf-8")) if own_file(worktree, path) else None
     if merged is not None:
         path.write_bytes(merged.encode("utf-8"))
         git(worktree, "add", README)
         print(f"{README} after combining table rows, compared with {BASE}:")
-        print(git(worktree, "diff", "--cached", "--word-diff=plain", "-U0", BASE, "--", README).stdout)
+        print(git(worktree, "diff", "--cached", "--word-diff=plain", "-U0", base, "--", README).stdout)
 
 
 def verify_commands(changed):
@@ -102,26 +105,32 @@ def run(repo, branch, check=verify):
     if not SAFE_BRANCH.fullmatch(branch):
         raise SystemExit(f"unsafe branch name: {branch!r}")
     git(repo, "fetch", "-q", "origin", "master", branch)
-    if git(repo, "merge-base", "--is-ancestor", BASE, f"origin/{branch}", check=False).returncode == 0:
+    base, tip = (git(repo, "rev-parse", ref).stdout.strip() for ref in (BASE, f"origin/{branch}"))
+    if git(repo, "merge-base", "--is-ancestor", base, tip, check=False).returncode == 0:
         print(f"{branch} already contains {BASE}")
         return 0
     worktree = pathlib.Path(tempfile.mkdtemp(prefix="merge-master-")).resolve()
-    git(repo, "worktree", "add", "-q", "--detach", str(worktree), f"origin/{branch}")
+    git(repo, "worktree", "add", "-q", "--detach", str(worktree), tip)
     print(f"worktree: {worktree}", flush=True)
-    merge = git(worktree, "-c", "merge.conflictStyle=diff3", "merge", "--no-commit", "--no-ff", BASE, check=False)
+    merge = git(worktree, "-c", "merge.conflictStyle=diff3", "-c", "rerere.enabled=false", "merge", "--no-commit",
+                "--no-ff", "-m", f"Merge {BASE} into {branch}", base, check=False)
     unmerged = paths(worktree, "--diff-filter=U")
-    if merge.returncode and not unmerged:
+    if merge.returncode not in (0, 1) or (merge.returncode and not unmerged):
         raise SystemExit(f"git merge failed: {merge.stderr.strip()[:300]}")
     if README in unmerged:
-        resolve_readme(worktree)
+        resolve_readme(worktree, base)
         unmerged = paths(worktree, "--diff-filter=U")
     if unmerged:
         print(f"left to you: {', '.join(sorted(unmerged))}")
         return 1
-    if not check(worktree, paths(worktree, "--cached", "HEAD") | paths(worktree, "--cached", BASE)):
+    tree = git(worktree, "write-tree").stdout.strip()
+    if not check(worktree, paths(worktree, "--cached", tip) | paths(worktree, "--cached", base)):
         print("verify failed: merge is staged in the worktree, not committed")
         return 1
     git(worktree, "commit", "-q", "--no-edit")
+    if git(worktree, "rev-parse", "HEAD^{tree}").stdout.strip() != tree:
+        print("the commit differs from what was verified: do not push it")
+        return 1
     print("merged, verified and committed. Push it yourself:")
     print(f"git -C '{worktree}' push origin HEAD:{branch}")
     print(f"then: git worktree remove --force '{worktree}'")

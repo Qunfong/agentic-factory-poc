@@ -34,6 +34,13 @@ class ResolveTest(unittest.TestCase):
         theirs = ROW.replace("taken |", "taken. 413: large |")
         self.assertIsNone(merge_master.resolve(block(ROW, ours, theirs)))
 
+    def test_pipe_lines_inside_a_code_fence_are_left(self):
+        self.assertIsNone(merge_master.resolve("```text\n" + block(ROW, OURS, THEIRS) + "```\n"))
+
+    def test_a_row_after_a_closed_code_fence_is_combined(self):
+        fence = "```bash\ncurl\n```\n"
+        self.assertEqual(merge_master.resolve(fence + block(ROW, OURS, THEIRS)), fence + BOTH)
+
     def test_text_outside_a_table_is_left(self):
         self.assertIsNone(merge_master.resolve(block("a b c d\n", "x b c d\n", "a b c y\n")))
 
@@ -73,13 +80,18 @@ class RunTest(unittest.TestCase):
         self.git(self.origin, "add", "-A")
         self.git(self.origin, "commit", "-qm", "change")
 
-    def run_tool(self, verify_ok=True):
-        self.git(self.origin, "checkout", "-q", "--detach")
-        subprocess.run(["git", "clone", "-q", str(self.origin), str(self.clone)], check=True)
-        self.identify(self.clone)
+    def make_clone(self):
+        if not self.clone.exists():
+            self.git(self.origin, "checkout", "-q", "--detach")
+            subprocess.run(["git", "clone", "-q", "-c", "core.autocrlf=false", str(self.origin), str(self.clone)], check=True)
+            self.identify(self.clone)
+
+    def run_tool(self, verify_ok=True, during_verify=lambda worktree: None):
+        self.make_clone()
 
         def verify(worktree, changed):
             self.verified.append(changed)
+            during_verify(worktree)
             return verify_ok
 
         out = io.StringIO()
@@ -125,6 +137,90 @@ class RunTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertNotIn("push origin", out)
         self.assertEqual(self.git(self.worktree(out), "rev-parse", "HEAD"), self.git(self.origin, "rev-parse", "feature"))
+
+    def intercept_git(self, after):
+        real = merge_master.git
+
+        def git(where, *args, **kwargs):
+            return after(args, real(where, *args, **kwargs))
+
+        return mock.patch.object(merge_master, "git", git)
+
+    def test_a_file_renamed_out_of_app_still_counts_as_an_app_change(self):
+        (self.origin / "app").mkdir()
+        self.commit({"app/Main.java": "class Main {}\n"})
+        self.git(self.origin, "branch", "-f", "feature")
+        self.git(self.origin, "checkout", "-q", "feature")
+        self.git(self.origin, "mv", "app/Main.java", "Main.java")
+        self.git(self.origin, "commit", "-qm", "move")
+        self.commit({"other.txt": "two\n"})
+
+        code, out = self.run_tool()
+
+        self.assertEqual(code, 0, out)
+        self.assertIn("app/Main.java", self.verified[0])
+
+    def test_stops_when_git_merge_fails_even_with_unmerged_paths(self):
+        self.commit({"README.md": OURS}, "feature")
+        self.commit({"README.md": THEIRS})
+
+        def fail_merge(args, done):
+            if "merge" in args and "--no-ff" in args:
+                done.returncode = 128
+            return done
+
+        with self.intercept_git(fail_merge), self.assertRaisesRegex(SystemExit, "git merge failed"):
+            self.run_tool()
+        self.assertEqual(self.verified, [])
+
+    def test_a_recorded_rerere_resolution_is_not_replayed(self):
+        self.commit({"other.txt": "ours\n"}, "feature")
+        self.commit({"other.txt": "theirs\n"})
+        self.make_clone()
+        for key in ("rerere.enabled", "rerere.autoUpdate"):
+            self.git(self.clone, "config", key, "true")
+        self.git(self.clone, "checkout", "-q", "-b", "training", "origin/feature")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.git(self.clone, "merge", "origin/master")
+        (self.clone / "other.txt").write_text("recorded\n", encoding="utf-8", newline="")
+        self.git(self.clone, "commit", "-qam", "resolved")
+
+        code, out = self.run_tool()
+
+        self.assertEqual(code, 1, out)
+        self.assertIn("left to you: other.txt\n", out)
+
+    def test_does_not_advertise_a_commit_that_differs_from_what_was_verified(self):
+        self.commit({"other.txt": "two\n"})
+
+        def stage_more(worktree):
+            (worktree / "other.txt").write_text("unverified\n", encoding="utf-8", newline="")
+            self.git(worktree, "add", "other.txt")
+
+        code, out = self.run_tool(during_verify=stage_more)
+
+        self.assertEqual(code, 1, out)
+        self.assertNotIn("push origin", out)
+
+    def test_merges_the_commits_it_checked_even_when_tracking_refs_move(self):
+        self.commit({"README.md": OURS}, "feature")
+        self.commit({"README.md": THEIRS})
+        expected = [self.git(self.origin, "rev-parse", ref).strip() for ref in ("feature", "master")]
+
+        initial = self.git(self.origin, "rev-parse", "master~1").strip()
+
+        def move_refs(args, done):
+            if args[:2] == ("worktree", "add"):
+                for branch in ("master", "feature"):
+                    self.git(self.clone, "update-ref", f"refs/remotes/origin/{branch}", initial)
+            return done
+
+        with self.intercept_git(move_refs):
+            code, out = self.run_tool()
+
+        self.assertEqual(code, 0, out)
+        parents = self.git(self.worktree(out), "rev-list", "--parents", "-n", "1", "HEAD").split()[1:]
+        self.assertEqual(parents, expected)
 
     def test_nothing_to_merge(self):
         code, out = self.run_tool()
