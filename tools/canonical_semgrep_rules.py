@@ -5,13 +5,32 @@ Usage: python tools/canonical_semgrep_rules.py <fetched> <canonical>
 semgrep.dev answers the same URL with YAML or JSON, depending on which client filled its CDN cache first.
 Pin and scan the output file, never the fetched one.
 """
-import argparse, json, pathlib, sys
+import argparse, json, pathlib, re, sys
 
 import yaml
 
 
+class JsonScalarLoader(yaml.SafeLoader):
+    yaml_implicit_resolvers = {}
+
+
+for tag, pattern in (("null", r"~|null|Null|NULL|"),
+                     ("bool", r"true|True|TRUE|false|False|FALSE"),
+                     ("int", r"-?(?:0|[1-9][0-9]*)"),
+                     ("float", r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+(?:[eE][-+]?[0-9]+)?|[eE][-+]?[0-9]+)"
+                               r"|[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN)")):
+    JsonScalarLoader.add_implicit_resolver(f"tag:yaml.org,2002:{tag}", re.compile(rf"^(?:{pattern})$"), None)
+
+
+def parse(data):
+    try:
+        return json.loads(data)
+    except ValueError:
+        return yaml.load(data, Loader=JsonScalarLoader)
+
+
 def canonical(data):
-    document = yaml.safe_load(data)
+    document = parse(data)
     if not isinstance(document, dict) or not isinstance(document.get("rules"), list) or not document["rules"]:
         raise ValueError("no non-empty `rules` list")
     text = json.dumps({"rules": document["rules"]}, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
