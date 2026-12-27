@@ -33,9 +33,10 @@ nor the factory bot's auto-merge (ADR-0019), nor a record written by the person 
 ## Consequences
 
 - This gives **no second pair of eyes**. It makes the bypass conditional, visible and checked. ADR-0017 stays.
-- The check is detective: it runs at release, after the merge, and a maintainer can add a record afterwards. The
+- The check is detective: it runs after the merge, and a maintainer can add a record afterwards. The
   comment timestamp shows that.
-- Merges that do not touch `app/**` are checked at the next release.
+- `55 merge record` runs the same check on every push to `master`, so a missing record shows at once, also for
+  merges that do not touch `app/**`. The release still runs it and still blocks.
 - Production approval stays a manual step and is not part of this tool.
 - The check and the tool live in `tools/`, which the maintainer can change; red-tier review is the only control,
   as for every check.
