@@ -73,6 +73,16 @@ public class ReadingController {
         return new ReadingCount(readings.stream().filter(r -> r.meterId().equals(meterId)).count());
     }
 
+    @GetMapping("/latest")
+    public Reading latest(@RequestParam String meterId) {
+        meters.find(meterId); // registration first: 404 meter-not-found even if readings exist under that id
+        // on equal takenAt the one posted last wins, matching the end of GET /readings (spec open question 1)
+        return readings.stream()
+                .filter(r -> r.meterId().equals(meterId))
+                .reduce((a, b) -> b.takenAt().isBefore(a.takenAt()) ? a : b)
+                .orElseThrow(() -> new ReadingNotFoundException(meterId));
+    }
+
     @GetMapping("/export")
     public ResponseEntity<String> export() {
         StringBuilder csv = new StringBuilder(CSV_HEADER).append("\r\n");
