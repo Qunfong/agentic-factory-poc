@@ -156,10 +156,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Fetch Maven dependencies for the sandbox, from this workflow's own commit
+        run: python3 tools/sandbox_fetch.py
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
           ref: ${{ needs.prepare.outputs.base_sha }}
           persist-credentials: false
-      - name: Fetch Maven dependencies for the sandbox, before any model has written code
-        run: python3 tools/sandbox_fetch.py
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with: {name: wi-input, path: "${{ runner.temp }}/wi-input"}
       - name: Empty .claude/skills; the tester's pinned skills are inlined in its prompt (brief 001)

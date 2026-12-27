@@ -1,4 +1,4 @@
-import os, pathlib, re, subprocess, sys, tempfile, unittest, unittest.mock, uuid
+import os, pathlib, re, shutil, subprocess, sys, tempfile, unittest, unittest.mock, uuid
 
 TOOLS = pathlib.Path(__file__).resolve().parents[1]
 ROOT = TOOLS.parent
@@ -18,6 +18,8 @@ cat "$1" "$2"
 grep -rsa factory-canary /src /tmp /home /root /var /run /mnt /m2
 echo "routes: $(tail -n +2 /proc/net/route | wc -l)"
 touch /src/app/written-by-probe
+echo "memory: $(cat /sys/fs/cgroup/memory.max)"
+cat README.md
 cat /src/app/marker
 """
 
@@ -40,14 +42,40 @@ class Repo(unittest.TestCase):
         self.app.mkdir()
 
 
-class PlantedSecretTest(Repo):
-    def test_code_in_the_sandbox_sees_no_planted_secret_and_no_network(self):
+class DockerRepo(Repo):
+    def setUp(self):
+        super().setUp()
         if not linux_docker():
             if os.environ.get("GITHUB_ACTIONS") == "true" and sys.platform == "linux":
-                self.fail("no Linux docker in CI, so the canary cannot run")
+                self.fail("no Linux docker in CI, so the sandbox tests cannot run")
             self.skipTest("needs Docker with Linux containers")
+
+
+class OfflineBuildTest(DockerRepo):
+    def test_the_fetched_cache_is_enough_for_an_offline_build_under_the_limits(self):
+        shutil.copy(ROOT / "app/pom.xml", self.app / "pom.xml")
+        for path, source in ((sandbox_fetch.MAIN_FILE, sandbox_fetch.MAIN_SOURCE),
+                             (sandbox_fetch.TEST_FILE, sandbox_fetch.TEST_SOURCE),
+                             ("app/src/test/java/prime/OtherTest.java",
+                              sandbox_fetch.TEST_SOURCE.replace("PrimeTest", "OtherTest"))):
+            (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / path).write_text(source)
+        broken = self.app / "src/main/java/prime/Broken.java"
+        broken.write_text("does not compile")
+        fetched = subprocess.run(sandbox_fetch.fetch_command(self.app), capture_output=True, text=True, timeout=240)
+        self.assertEqual(fetched.returncode, 0, (fetched.stdout + fetched.stderr)[-2000:])
+        broken.unlink()
+        for goals in (["clean", "verify"], ["test", "-Dtest=OtherTest#primes"]):
+            done = subprocess.run(sandbox_mvn.offline_maven(self.app, ["-B", "-q", "-f", "app/pom.xml", *goals]),
+                                  capture_output=True, text=True, timeout=240)
+            self.assertEqual(done.returncode, 0, (done.stdout + done.stderr)[-2000:])
+
+
+class PlantedSecretTest(DockerRepo):
+    def test_code_in_the_sandbox_sees_no_planted_secret_and_no_network(self):
         secret = f"factory-canary-{uuid.uuid4().hex}"
         (self.app / "marker").write_text("probe-reached-the-end\n")
+        (self.root / "README.md").write_text("readme-reached-the-sandbox\n")
         key_file = self.root / "model-key"
         key_file.write_text(secret)
         git_config = self.root / ".git" / "config"
@@ -60,7 +88,9 @@ class PlantedSecretTest(Repo):
         seen = done.stdout + done.stderr
         self.assertIn("probe-reached-the-end", seen, seen[-2000:])
         self.assertNotIn(secret, seen)
+        self.assertIn("readme-reached-the-sandbox", done.stdout)
         self.assertIn("routes: 0\n", done.stdout)
+        self.assertIn(f"memory: {6 * 1024 ** 3}\n", done.stdout)
         self.assertFalse((self.app / "written-by-probe").exists())
 
 
@@ -73,6 +103,15 @@ class CommandTest(Repo):
         mounts = [command[i + 1] for i, word in enumerate(command) if word == "--mount"]
         self.assertEqual(len(mounts), 2)
         self.assertTrue(all(mount.endswith(",readonly") for mount in mounts), mounts)
+
+    def test_the_readme_the_project_tests_read_is_mounted_read_only(self):
+        (self.root / "README.md").write_text("x")
+        (self.root / "secret.txt").write_text("x")
+        command = sandbox_mvn.offline_maven(self.app, COMPILE)
+        mounts = [command[i + 1] for i, word in enumerate(command) if word == "--mount"]
+        self.assertEqual(len(mounts), 3)
+        self.assertIn("target=/src/README.md,readonly", " ".join(mounts))
+        self.assertNotIn("secret.txt", " ".join(command))
 
     def test_callers_arguments_stay_behind_the_image(self):
         command = sandbox_mvn.offline_maven(self.app, ["--network=host", "-v", "/:/host"])
@@ -87,6 +126,25 @@ class CommandTest(Repo):
             with unittest.mock.patch.object(sandbox_mvn.pathlib.Path, "cwd", return_value=self.app):
                 self.assertEqual(sandbox_mvn.main(COMPILE), 2)
         run.assert_not_called()
+
+    def test_memory_and_writable_storage_are_capped(self):
+        command = sandbox_mvn.offline_maven(self.app, COMPILE)
+        self.assertEqual(command[command.index("--memory") + 1], command[command.index("--memory-swap") + 1])
+        self.assertIn("--read-only", command)
+        self.assertIn("size=", command[command.index("--tmpfs") + 1])
+        self.assertIn("timeout --kill-after=", sandbox_mvn.COPY_THEN_RUN)
+
+    def test_a_build_past_the_host_deadline_has_its_container_removed(self):
+        command = sandbox_mvn.offline_maven(self.app, COMPILE)
+        expired = subprocess.TimeoutExpired(command, 1)
+        with unittest.mock.patch.object(sandbox_mvn.subprocess, "run", side_effect=[expired, None]) as run:
+            self.assertEqual(sandbox_mvn.run_with_deadline(command), 124)
+        self.assertEqual(run.call_args.args[0],
+                         ["docker", "rm", "--force", command[command.index("--name") + 1]])
+
+    def test_the_inner_deadline_fires_before_the_host_ones(self):
+        self.assertLess(sandbox_mvn.TIMEOUT_S + sandbox_mvn.KILL_AFTER_S, sandbox_mvn.HOST_DEADLINE_S)
+        self.assertLess(sandbox_mvn.HOST_DEADLINE_S, tester_loop.MVN_TIMEOUT_S)
 
     def test_only_the_fetch_has_network(self):
         command = sandbox_fetch.fetch_command(self.app)
@@ -103,9 +161,10 @@ class TesterLoopUsesTheSandboxTest(unittest.TestCase):
     def test_run_mvn_goes_through_the_sandbox(self):
         self.assertEqual(self.run_with_exit(0), [sys.executable, str(TOOLS / "sandbox_mvn.py"), *COMPILE])
 
-    def test_a_sandbox_that_cannot_start_is_not_reported_as_a_test_result(self):
-        with self.assertRaises(tester_loop.ToolError):
-            self.run_with_exit(125)
+    def test_a_sandbox_that_cannot_start_or_hits_a_limit_is_not_reported_as_a_test_result(self):
+        for code in (124, 125, 137):
+            with self.subTest(code=code), self.assertRaises(tester_loop.ToolError):
+                self.run_with_exit(code)
 
 
 class HostMavenPolicyTest(unittest.TestCase):
@@ -141,6 +200,12 @@ class BuildWorkflowTest(unittest.TestCase):
         self.assertIn("/usr/local/bin/sandbox-mvn", steps[1]["run"])
         self.assertIn("tools/sandbox_fetch.py", steps[1]["run"])
         self.assertLess(1, next(i for i, s in enumerate(steps) if policy.is_agent_step(s)))
+
+    def test_both_agent_jobs_fetch_from_the_workflow_commit(self):
+        for job in ("tester", "builder"):
+            steps = self.jobs[job]["steps"]
+            self.assertEqual(steps[0]["with"]["ref"], "${{ github.workflow_sha }}", job)
+            self.assertIn("tools/sandbox_fetch.py", steps[1]["run"], job)
 
     def test_the_tester_model_comes_from_models_yaml(self):
         self.assertNotIn("azure/gpt-5", self.text)

@@ -36,6 +36,7 @@ MAX_FILE_BYTES = 200_000
 MVN_TIMEOUT_S = 600
 SANDBOX = pathlib.Path(__file__).resolve().parent / "sandbox_mvn.py"
 DOCKER_FAILED = 125
+LIMIT_EXITS = (124, 137)
 BEGIN_MESSAGE = "Begin. Use only the tools provided; there is no shell, network or git access."
 
 TOOLS = [
@@ -175,6 +176,8 @@ def run_mvn(repo_root, args):
         raise ToolError(f"mvn timed out after {MVN_TIMEOUT_S}s") from e
     if proc.returncode == DOCKER_FAILED:
         raise ToolError("the maven sandbox could not start")
+    if proc.returncode in LIMIT_EXITS:
+        raise ToolError("mvn hit the sandbox time or memory limit, so there is no test result")
     tail = lambda s: s[-4000:]
     return {"exit_code": proc.returncode, "stdout": tail(proc.stdout), "stderr": tail(proc.stderr)}
 
