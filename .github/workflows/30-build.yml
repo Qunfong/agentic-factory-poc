@@ -17,7 +17,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
@@ -45,7 +45,7 @@ jobs:
     outputs:
       manual: ${{ steps.route.outputs.manual }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
@@ -77,6 +77,7 @@ jobs:
       base_sha: ${{ steps.base.outputs.sha }}
       run_tester: ${{ steps.base.outputs.run_tester }}
       builder_tools: ${{ steps.base.outputs.builder_tools }}
+      tester_model: ${{ steps.tester.outputs.model }}
     env:
       ISSUE: ${{ inputs.issue }}
       ROUND: ${{ inputs.round }}
@@ -109,13 +110,20 @@ jobs:
             done
           done < <(jq -r '.body' "$RUNNER_TEMP/wi-input/issue.json" | sed -n 's/^Paths: //p')
           [ "${#allowed[@]}" -eq 0 ] && allowed=("app/src/main/**")
-          tools="Read,Glob,Grep,Skill,Bash(mvn:*),Bash(git status),Bash(git diff:*)"
+          tools="Read,Glob,Grep,Skill,Bash(sandbox-mvn:*)"
           for p in "${allowed[@]}"; do tools="$tools,Edit($p),Write($p)"; done
           echo "builder_tools=$tools" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ steps.base.outputs.sha }}
           persist-credentials: false
+      - id: tester
+        name: Read the tester's model from factory/models.yaml
+        if: steps.base.outputs.run_tester == 'true'
+        run: |
+          model=$(python3 tools/tester_model.py)
+          [[ "$model" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "::error::factory/models.yaml gives the tester no usable model name"; exit 1; }
+          echo "model=$model" >> "$GITHUB_OUTPUT"
       - name: Build the agent prompts (always-on skills inlined, brief 010)
         run: |
           python3 tools/build_prompt.py tester "$RUNNER_TEMP/wi-input/issue.json" > "$RUNNER_TEMP/wi-input/tester.md"
@@ -125,7 +133,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 tools/feedback.py --branch "wi-$ISSUE" >> "$RUNNER_TEMP/wi-input/builder.md"
-      - uses: actions/upload-artifact@v7
+      - name: Tell the builder how to run Maven
+        run: |
+          cat >> "$RUNNER_TEMP/wi-input/builder.md" <<'EOF'
+
+          ## Running Maven
+          Maven runs only in a sandbox without network. Wherever these instructions or the repository say `mvn`, run `sandbox-mvn` with the same arguments, for example `sandbox-mvn -B -f app/pom.xml verify`. Only the console output comes back; `target/` stays in the sandbox. New dependencies cannot be downloaded. It is the only shell command you may run: look at files with Read, Glob and Grep.
+          EOF
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: wi-input
           path: ${{ runner.temp }}/wi-input
@@ -135,17 +150,23 @@ jobs:
     needs: [authorize, prepare]
     if: needs.prepare.outputs.run_tester == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Install sandbox-mvn and fetch its dependencies, from this workflow's own commit
+        run: |
+          sudo -n install -m 755 tools/sandbox_mvn.py /usr/local/bin/sandbox-mvn
+          python3 tools/sandbox_fetch.py
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ needs.prepare.outputs.base_sha }}
           persist-credentials: false
-      - uses: actions/setup-java@v6
-        with: {distribution: temurin, java-version: "21"}
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with: {name: wi-input, path: "${{ runner.temp }}/wi-input"}
       - name: Empty .claude/skills; the tester's pinned skills are inlined in its prompt (brief 001)
         run: python3 tools/load_skills.py tester
@@ -172,7 +193,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/out"
           python3 tools/tester_loop.py --prompt-file "$PROMPT_FILE" --charter factory/charters/tester.yaml --out "$TRANSCRIPT_FILE" --key-file "$AZURE_OPENAI_KEY_FILE"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: run-record-tester-transcript-${{ github.run_id }}
           path: ${{ runner.temp }}/out/tester-transcript.json
@@ -185,7 +206,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/out"
           git add -A
           git diff --cached --binary --full-index "$BASE_SHA" > "$RUNNER_TEMP/out/changes.patch"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: patch-tester
           path: ${{ runner.temp }}/out/changes.patch
@@ -200,7 +221,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ needs.prepare.outputs.base_sha }}
       - name: Run record (tool from this workflow's own commit)
@@ -209,12 +230,13 @@ jobs:
           ISSUE: ${{ inputs.issue }}
           ROUND: ${{ inputs.round }}
           AGENT_STATUS: ${{ needs.tester.result }}
+          TESTER_MODEL: ${{ needs.prepare.outputs.tester_model }}
         run: |
           [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::github.workflow_sha is not a commit id: '$WORKFLOW_SHA'"; exit 1; }
           git cat-file -e "$WORKFLOW_SHA^{commit}" 2>/dev/null || git fetch -q --no-tags --depth 1 origin "$WORKFLOW_SHA"
           git show "$WORKFLOW_SHA:tools/run_record.py" > "$RUNNER_TEMP/run_record.py"
-          python3 "$RUNNER_TEMP/run_record.py" --role tester --issue "$ISSUE" --model azure/gpt-5 --round "$ROUND" --status "$AGENT_STATUS"
-      - uses: actions/upload-artifact@v7
+          python3 "$RUNNER_TEMP/run_record.py" --role tester --issue "$ISSUE" --model "$TESTER_MODEL" --round "$ROUND" --status "$AGENT_STATUS"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: run-record-tester-${{ github.run_id }}
           path: run-record.json
@@ -230,7 +252,7 @@ jobs:
       round: ${{ inputs.round }}
       base_sha: ${{ needs.prepare.outputs.base_sha }}
       client_id: ${{ vars.FACTORY_APP_CLIENT_ID }}
-      tester_model: azure/gpt-5
+      tester_model: ${{ needs.prepare.outputs.tester_model }}
     secrets:
       FACTORY_APP_PRIVATE_KEY: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
 
@@ -248,18 +270,24 @@ jobs:
       ROUND: ${{ inputs.round }}
       BASE_SHA: ${{ needs.publish-tests.outputs.head_sha || needs.prepare.outputs.base_sha }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Install sandbox-mvn and fetch its dependencies, from this workflow's own commit
+        run: |
+          sudo -n install -m 755 tools/sandbox_mvn.py /usr/local/bin/sandbox-mvn
+          python3 tools/sandbox_fetch.py
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ env.BASE_SHA }}
           persist-credentials: false
-      - uses: actions/setup-java@v6
-        with: {distribution: temurin, java-version: "21"}
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with: {name: wi-input, path: "${{ runner.temp }}/wi-input"}
       - name: Load only the builder's pinned on-trigger skills into .claude/skills (briefs 001, 010)
         run: python3 tools/load_skills.py builder
       - name: Builder (Claude Code, pinned skills only, read-only token)
-        uses: anthropics/claude-code-action@v1
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23
         env:
           # Debug mode would print the full transcript to the public log, whatever show_full_output says.
           ACTIONS_STEP_DEBUG: "false"
@@ -278,12 +306,13 @@ jobs:
           claude_args: >-
             --model claude-opus-5-5 --max-turns 80
             --allowedTools "${{ needs.prepare.outputs.builder_tools }}"
+            --disallowedTools "Bash(mvn:*),Bash(git:*),Bash(gh:*),Bash(echo:*),Bash(cat:*),Bash(ls:*),Bash(pwd:*),Bash(head:*),Bash(tail:*),Bash(grep:*),Bash(find:*),Bash(wc:*),Bash(which:*),Bash(diff:*),Bash(stat:*),Bash(du:*),Bash(cd:*),Read(//proc/**),Edit(.claude/**),Write(.claude/**),Edit(.git/**),Write(.git/**)"
       - name: Hand over the change as a patch (publish guards, commits, pushes and opens the PR)
         run: |
           mkdir -p "$RUNNER_TEMP/out"
           git add -A
           git diff --cached --binary --full-index "$BASE_SHA" > "$RUNNER_TEMP/out/changes.patch"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: patch-builder
           path: ${{ runner.temp }}/out/changes.patch
@@ -298,10 +327,10 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ needs.publish-tests.outputs.head_sha || needs.prepare.outputs.base_sha }}
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         if: needs.builder.result == 'success'
         with: {name: patch-builder, path: "${{ runner.temp }}/patch"}
       - name: Run record (tool from this workflow's own commit)
@@ -315,7 +344,7 @@ jobs:
           git cat-file -e "$WORKFLOW_SHA^{commit}" 2>/dev/null || git fetch -q --no-tags --depth 1 origin "$WORKFLOW_SHA"
           git show "$WORKFLOW_SHA:tools/run_record.py" > "$RUNNER_TEMP/run_record.py"
           python3 "$RUNNER_TEMP/run_record.py" --role builder --issue "$ISSUE" --model anthropic/claude-opus-5-5 --round "$ROUND" --status "$AGENT_STATUS" --patch "$RUNNER_TEMP/patch/changes.patch"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: run-record-build-${{ github.run_id }}
           path: run-record.json
