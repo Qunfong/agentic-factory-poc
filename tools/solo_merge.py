@@ -8,9 +8,9 @@ import argparse, json, pathlib, re, subprocess, sys, time
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from check_merge_records import record_marker  # noqa: E402
 from check_tier import diff_tier, parse_risk_map  # noqa: E402
+import repo_slug  # noqa: E402
 from review import MARKER, QUORUM  # noqa: E402
 
-DEFAULT_REPO = "Qunfong/agentic-factory-poc"
 BASE = "master"
 REVIEW_AUTHOR = "github-actions[bot]"
 REQUIRED_CHECK = "required"
@@ -216,8 +216,12 @@ def main(argv=None, github=None, confirm=input):
     p.add_argument("--reason", required=True)
     p.add_argument("--accept", action="append", default=[])
     p.add_argument("--dry-run", action="store_true")
-    p.add_argument("--repo", default=DEFAULT_REPO)
+    p.add_argument("--repo")
     a = p.parse_args(argv)
+    if github is None:
+        a.repo = a.repo or repo_slug.default_repo()
+    if github is None and not a.repo:
+        p.error("no GITHUB_REPOSITORY and no github.com origin remote: pass --repo OWNER/NAME")
     try:
         if not a.reason.strip():
             raise Refused("--reason may not be empty")

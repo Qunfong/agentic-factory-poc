@@ -1,4 +1,5 @@
 # IDs of the p/java ruleset pinned in .github/workflows/40-verify.yml (Q59 option c).
+# sha256 is over the output of tools/canonical_semgrep_rules.py, not over the fetched bytes.
 # Not the rule bodies: the Semgrep Rules License v1.0 forbids redistributing those (Q55).
 # Whoever bumps SEMGREP_RULES_SHA256 updates this file too, in the same commit, so the
 # next rotation's git diff shows which rule IDs were added or removed (not content changes
@@ -6,7 +7,7 @@
 # This stops an honest re-pin from going stale; it is not tamper-resistant against a PR that
 # edits this file and the workflow's pinned digest together (Q62 (a)) - that is the job of the
 # red floor on .github/** and factory/** plus human review, same as for every other change here.
-sha256: e187e2fcec0a22eeb5cebe112ad24e824b65fc12307375cf913be58286a1ba06
+sha256: 688764191e3b6f6ac9b6901af129077868656d3e8620b8f22913dfe493f95166
 java.aws-lambda.security.tainted-sqli.tainted-sqli
 java.aws-lambda.security.tainted-sql-string.tainted-sql-string
 java.java-jwt.security.audit.jwt-decode-without-verify.java-jwt-decode-without-verify
