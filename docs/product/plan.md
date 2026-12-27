@@ -41,7 +41,7 @@ Assumes about 10 hours a week. Halve the scope if there is less.
 
 | Phase | Weeks | Content | Done when |
 |---|---|---|---|
-| 0 Safe to publish | 1 | licence (proposed: Apache-2.0), third-party notices, pinned actions, secret scanning, opt-in auto-merge and bypass, placeholders instead of owner names, internal notes moved out | a fresh clone shows no maintainer-specific defaults and GitHub detects the licence |
+| 0 Safe to publish | 1 | licence (AGPL-3.0, chosen 2026-12-27), third-party notices, pinned actions, secret scanning, opt-in auto-merge and bypass, placeholders instead of owner names, internal notes moved out | a fresh clone shows no maintainer-specific defaults and GitHub detects the licence |
 | 1 Trustworthy core | 1-2 | model-run code cannot reach any key; correct model names in records; durable run ledger with cost | a canary test proves the isolation |
 | 2 Extract the gate | 2-3 | one action plus one small manifest, no dependency on the demo service | it runs on an outside Spring repository |
 | 3 Measure | 4-5 | the experiment above | raw data published, kill criteria applied |
@@ -76,7 +76,7 @@ and someone else can reproduce the published result.
 2. Hours per week.
 3. Publication rights with respect to an employer (needs a check, possibly legal advice).
 4. Personal e-mail addresses in the git history: accept, or publish a fresh snapshot.
-5. Licence: Apache-2.0 or MIT.
+5. Licence: decided, AGPL-3.0.
 
 ## Sources
 
