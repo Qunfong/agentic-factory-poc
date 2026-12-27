@@ -187,16 +187,6 @@ class ShellGrantPolicyTest(unittest.TestCase):
         self.assertTrue(self.violations(self.claude("--permission-mode bypassPermissions")))
         self.assertTrue(self.violations({**self.AGENT, "with": {"settings": '{"permissions":{"allow":["Bash"]}}'}}))
 
-    def test_the_known_git_grants_are_excused_only_in_their_two_workflows(self):
-        def found(name, grant):
-            step = {"run": f'tools="{grant}"'}
-            return policy.agents_get_no_shell_but_the_sandbox({name: {"jobs": {"agent": {"steps": [step]}}}})
-
-        for name in ("08-design.yml", "10-spec.yml"):
-            self.assertEqual(found(name, "Bash(git diff:*)"), [], name)
-            self.assertTrue(found(name, "Bash(gh:*)"), name)
-        self.assertTrue(found("30-build.yml", "Bash(git diff:*)"))
-
     def test_the_sandbox_and_a_denial_are_allowed(self):
         self.assertEqual(self.violations(
             {"run": 'tools="Read,Bash(sandbox-mvn:*)"'},
@@ -227,17 +217,31 @@ class BuildWorkflowTest(unittest.TestCase):
             self.assertEqual(steps[0]["with"]["ref"], "${{ github.workflow_sha }}", job)
             self.assertIn("tools/sandbox_fetch.py", steps[1]["run"], job)
 
-    def test_the_builder_is_denied_every_shell_grant_of_the_project_settings(self):
-        args = next(s for s in self.jobs["builder"]["steps"] if policy.is_agent_step(s))["with"]["claude_args"]
-        denied = set(re.findall(r"Bash\((\S+?):\*\)", args.split("--disallowedTools")[1]))
-        settings = json.loads((ROOT / ".claude/settings.json").read_text(encoding="utf-8"))
-        granted = [g for g in settings["permissions"]["allow"] if g.startswith("Bash")]
-        self.assertEqual([g for g in granted if re.split(r"[ :)]", g[len("Bash("):])[0] not in denied], [])
-        self.assertLessEqual({"git", "gh"}, denied)
-
     def test_the_tester_model_comes_from_models_yaml(self):
         self.assertNotIn("azure/gpt-5", self.text)
         self.assertEqual(self.jobs["publish-tests"]["with"]["tester_model"], "${{ needs.prepare.outputs.tester_model }}")
+
+
+class ClaudeAgentShellTest(unittest.TestCase):
+    def claude_steps(self):
+        import yaml
+        for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
+            for job_id, job in (yaml.safe_load(path.read_text(encoding="utf-8")).get("jobs") or {}).items():
+                for step in job.get("steps") or []:
+                    if str(step.get("uses", "")).startswith("anthropics/claude-code-action@"):
+                        yield f"{path.name}:{job_id}", step["with"]["claude_args"]
+
+    def test_every_claude_agent_is_denied_every_shell_grant_of_the_project_settings(self):
+        settings = json.loads((ROOT / ".claude/settings.json").read_text(encoding="utf-8"))
+        granted = [re.split(r"[ :)]", g[len("Bash("):])[0] for g in settings["permissions"]["allow"]
+                   if g.startswith("Bash(")]
+        found = list(self.claude_steps())
+        self.assertEqual({name.split(":")[0] for name, _ in found}, {"08-design.yml", "10-spec.yml", "30-build.yml"})
+        for name, args in found:
+            with self.subTest(name):
+                denied = set(re.findall(r"Bash\((\S+?):\*\)", args.partition("--disallowedTools")[2]))
+                self.assertEqual(sorted(set(granted) - denied), [])
+                self.assertLessEqual({"git", "gh", "mvn"}, denied)
 
 
 class TesterModelTest(unittest.TestCase):
