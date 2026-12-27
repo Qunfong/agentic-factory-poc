@@ -6,12 +6,15 @@ Usage: python tools/write_scenarios.py <issue> --repo-dir <clone of the acceptan
 The model sees the issue's acceptance criteria and the public HTTP API section of README.md on
 origin/master, never the spec or the code. The draft is written to one new file and is not printed.
 The draft is code from untrusted issue text, so --app-url never runs one in the call that wrote it.
+It is compiled away from the clone and its class files are checked before it reaches the clone, and again
+before a run. A run sends HTTP to this machine and the --app-url host only, through a dead proxy otherwise.
 Start the app from master; the result is one verdict per AC.
 """
-import argparse, os, pathlib, re, subprocess, sys
+import argparse, contextlib, os, pathlib, re, shutil, subprocess, sys, tempfile, urllib.parse
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import acceptance_run  # noqa: E402
+import compiled_draft  # noqa: E402
 import repo_slug  # noqa: E402
 import responses_api  # noqa: E402
 
@@ -19,7 +22,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 PACKAGE = "com.example.acceptance"
 TIMEOUT_S = 300
 ATTEMPTS = 3
-APP_PROPERTY = 'System.getProperty("app.url"'
+DEAD_PROXY_PORT = 1
 ALLOWED_IMPORT = re.compile(r"(static\s+)?(java\.net\.|java\.util\.(?!logging)|java\.time\.|java\.math\.|org\.junit\.jupiter\.)")
 ALLOWED_QUALIFIED = re.compile(r"java\.(net|util(?!\.logging)|time|math|lang(?!\.reflect|\.Process))\.")
 STRING_OR_COMMENT = re.compile(r'''("(?:\\.|[^"\\\n])*")|//[^\n]*|/\*.*?\*/''', re.S)
@@ -32,6 +35,8 @@ You have not seen the implementation. A test must fail when the behaviour is mis
 
 Answer with exactly one ```java block holding one compilable file:
 - package {package}; class {name}; JUnit 5; imports only from java.net, java.util, java.time, java.math and org.junit.jupiter.
+- From java.net use only URI, URLEncoder, URLDecoder and java.net.http, and never set a proxy. Use no files,
+  processes, reflection or System members other than getProperty; a file that reaches them is refused.
 - Plain ASCII source with no \\u escapes anywhere, comments included; a file that has one is refused.
 - Read the base URL with System.getProperty("app.url", "http://localhost:8080") and use java.net.http.HttpClient.
 - For every criterion one or more @Test methods, each with @Tag("<criterion ID>") and @DisplayName quoting it.
@@ -77,15 +82,12 @@ def unlisted_names(source):
     return sorted({name for name in re.findall(r"\bjavax?\.[\w.]+", body) if not ALLOWED_QUALIFIED.match(name)})
 
 
-def problems(source, issue, ids):
+def problems(source, issue):
     found = []
     if not re.search(rf"^package {re.escape(PACKAGE)};", source, re.M):
         found.append(f"package is not {PACKAGE}")
     if not re.search(rf"\bclass {class_name(issue)}\b", source):
         found.append(f"class is not {class_name(issue)}")
-    tags = set(re.findall(r'@Tag\(\s*"([^"]*)"', without_comments(source)))
-    found += [f"no test tagged {i}" for i in ids if i not in tags]
-    found += [f"tag {t} is not a criterion of this issue" for t in sorted(tags - set(ids))]
     found += [f"import not allowed: {name}" for name in re.findall(r"^\s*import\s+([^;]+);", source, re.M)
               if not ALLOWED_IMPORT.match(name)]
     found += [f"qualified name not allowed: {name}" for name in unlisted_names(source)]
@@ -126,9 +128,17 @@ def drafter(family, issue, wanted, api):
     def draft(refused):
         answer = send({"model": family["model"].removeprefix("openai/"), "messages": messages + retry_note(refused)},
                       family.get("timeout_s", TIMEOUT_S))
-        return source_of(answer["choices"][0]["message"]["content"])
+        return source_of(content_of(answer))
 
     return draft
+
+
+def content_of(answer):
+    try:
+        content = answer["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError):
+        return ""
+    return content if isinstance(content, str) else ""
 
 
 def retry_note(refused):
@@ -138,11 +148,11 @@ def retry_note(refused):
              + "\nWrite the whole file again so that none of these reasons applies."}]
 
 
-def accepted_draft(draft, issue, ids):
+def accepted_draft(draft, check):
     refusals = []
     for _ in range(ATTEMPTS):
         source = draft(refusals[-1] if refusals else [])
-        found = problems(source, issue, ids)
+        found = check(source) if source else ["the model reply was empty or had no ```java block"]
         if not found:
             return source
         refusals.append(found)
@@ -150,14 +160,63 @@ def accepted_draft(draft, issue, ids):
     raise ValueError("draft refused, nothing written:" + report)
 
 
-def maven(repo_dir, app_url):
-    log = repo_dir / "target" / "scenario-writer.log"
-    log.parent.mkdir(exist_ok=True)
-    return acceptance_run.Maven(repo_dir / "pom.xml", app_url, log)
+def maven(project, app_url, log):
+    log.parent.mkdir(parents=True, exist_ok=True)
+    return acceptance_run.Maven(project / "pom.xml", app_url, log)
 
 
-def compiles(repo_dir):
-    return maven(repo_dir, "http://localhost:8080").compile()
+def compiles(project, log):
+    return maven(project, "http://localhost:8080", log).compile()
+
+
+def scenario_file(project, issue):
+    return project / "src/test/java" / PACKAGE.replace(".", "/") / f"{class_name(issue)}.java"
+
+
+def log_file(repo_dir):
+    return repo_dir / "target" / "scenario-writer.log"
+
+
+@contextlib.contextmanager
+def staged_project(repo_dir):
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        project = pathlib.Path(folder).resolve()
+        shutil.copy(repo_dir / "pom.xml", project)
+        yield project
+
+
+def checked(project, source, issue, ids, log):
+    found = problems(source, issue)
+    if found:
+        return found
+    scenario = scenario_file(project, issue)
+    scenario.parent.mkdir(parents=True, exist_ok=True)
+    scenario.write_text(source, encoding="utf-8", newline="\n")
+    shutil.rmtree(project / "target", ignore_errors=True)
+    if not compiles(project, log):
+        raise ValueError(f"draft does not compile, nothing written; see {log}")
+    return compiled_draft.problems(project / "target" / "test-classes", f"{PACKAGE}.{class_name(issue)}", ids)
+
+
+def destination(repo_dir, issue):
+    target = scenario_file(repo_dir, issue)
+    resolved = target.resolve()
+    if ROOT in resolved.parents:
+        raise ValueError(f"{target} resolves into the factory repository")
+    if repo_dir not in resolved.parents:
+        raise ValueError(f"{target} resolves to {resolved}, outside the clone")
+    return resolved
+
+
+def publish(source, target):
+    target.parent.mkdir(parents=True, exist_ok=True)
+    handle, part = tempfile.mkstemp(dir=target.parent, suffix=".part")
+    try:
+        with open(handle, "w", encoding="utf-8", newline="\n") as out:
+            out.write(source)
+        os.link(part, target)
+    finally:
+        os.unlink(part)
 
 
 def write(a):
@@ -166,16 +225,14 @@ def write(a):
         raise ValueError("--repo-dir must be outside the factory repository: agents must not read scenarios")
     if not (repo_dir / "pom.xml").is_file():
         raise ValueError(f"{repo_dir} has no pom.xml; clone the acceptance repository first")
-    target = repo_dir / "src/test/java" / PACKAGE.replace(".", "/") / f"{class_name(a.issue)}.java"
-    if ROOT in target.resolve().parents:
-        raise ValueError(f"{target} resolves into the factory repository")
+    target = destination(repo_dir, a.issue)
     if target.exists() and not a.app_url:
         raise ValueError(f"{target} already exists and is never overwritten")
     if a.app_url and not target.exists():
         raise ValueError("draft it first without --app-url, read it, then run it with --app-url")
     wanted = criteria(issue_body(a.repo, a.issue), a.issue)
     if a.app_url:
-        run_against(repo_dir, [i for i, _ in wanted], a.app_url)
+        run_against(repo_dir, target, a.issue, [i for i, _ in wanted], a.app_url)
     else:
         create(repo_dir, target, a.issue, wanted)
 
@@ -184,23 +241,46 @@ def create(repo_dir, target, issue, wanted):
     import yaml
     family = writer_family(yaml.safe_load((ROOT / "factory/models.yaml").read_text(encoding="utf-8")))
     draft = drafter(family, issue, wanted, api_section(public_readme()))
-    source = accepted_draft(draft, issue, [i for i, _ in wanted])
-    target.parent.mkdir(parents=True, exist_ok=True)
-    with open(target, "x", encoding="utf-8", newline="\n") as out:
-        out.write(source)
-    try:
-        if not compiles(repo_dir):
-            raise ValueError(f"draft does not compile, removed again; see {repo_dir / 'target/scenario-writer.log'}")
-    except BaseException:
-        target.unlink()
-        raise
+    ids = [i for i, _ in wanted]
+    with staged_project(repo_dir) as project:
+        source = accepted_draft(draft, lambda s: checked(project, s, issue, ids, log_file(repo_dir)))
+    publish(source, target)
     print(f"written: {target}")
     print("Read every test against its criterion, then run it with --app-url, then commit and push.")
 
 
-def run_against(repo_dir, ids, app_url):
+def network_limits(app_url):
+    host = urllib.parse.urlsplit(app_url).hostname
+    if not host or not re.fullmatch(r"[\w.:-]+", host):
+        raise ValueError(f"--app-url has no usable host: {app_url}")
+    direct = ["localhost", "127.*", "[::1]", f"[{host}]" if ":" in host else host]
+    proxies = [f"-D{scheme}.proxy{part}" for scheme in ("http", "https")
+               for part in ("Host=127.0.0.1", f"Port={DEAD_PROXY_PORT}")]
+    return proxies + [f"-Dhttp.nonProxyHosts={'|'.join(direct)}"]
+
+
+@contextlib.contextmanager
+def limited_network(app_url):
+    before = os.environ.get("JAVA_TOOL_OPTIONS")
+    os.environ["JAVA_TOOL_OPTIONS"] = " ".join(filter(None, [before, *network_limits(app_url)]))
+    try:
+        yield
+    finally:
+        if before is None:
+            del os.environ["JAVA_TOOL_OPTIONS"]
+        else:
+            os.environ["JAVA_TOOL_OPTIONS"] = before
+
+
+def run_against(repo_dir, target, issue, ids, app_url):
     os.environ.pop(responses_api.KEY_NAME, None)
-    verdicts = acceptance_run.run_scope(ids, maven(repo_dir, app_url))
+    log = log_file(repo_dir)
+    with staged_project(repo_dir) as project:
+        found = checked(project, target.read_text(encoding="utf-8"), issue, ids, log)
+        if found:
+            raise ValueError("draft not run:\n  " + "\n  ".join(found))
+        with limited_network(app_url):
+            verdicts = acceptance_run.run_scope(ids, maven(project, app_url, log))
     print("\n".join(acceptance_run.report(verdicts)[0]))
     print("A new behaviour that passes before it is built is a weak test.")
 
