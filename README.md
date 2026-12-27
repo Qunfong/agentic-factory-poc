@@ -81,9 +81,9 @@ Run the meter service with `mvn -f app/pom.xml spring-boot:run`. It listens on `
 
 | Endpoint | Success | Errors |
 | --- | --- | --- |
-| `POST /meters` | 201 Created, body `{"id", "type", "unit"}` | 400: `id` blank or missing, `type` missing or unknown (`electricity`, `solar`, `ev_charger`, `gas`, `battery`, `transformer`; case-sensitive), or unreadable JSON. 409: `id` already registered (`/problems/meter-already-registered`) |
+| `POST /meters` | 201 Created, body `{"id", "type", "unit"}` | 400: `id` blank, missing or longer than 64 characters, `type` missing or unknown (`electricity`, `solar`, `ev_charger`, `gas`, `battery`, `transformer`; case-sensitive), or unreadable JSON. 409: `id` already registered (`/problems/meter-already-registered`) |
 | `GET /meters` | 200 OK, JSON array of `{"id", "type", "unit"}` ordered by `id` (empty if none) | none specific |
-| `POST /readings` | 201 Created, body echoes the reading; 200 OK with the stored reading when `meterId`, `takenAt` and `kwh` match one | 400: `meterId` blank or missing, `takenAt` missing or not an ISO-8601 instant, `kwh` missing or negative, or unreadable JSON. 404: meter not registered (`/problems/meter-not-found`). 409: same meter and time with another `kwh` (`/problems/reading-conflict`) |
+| `POST /readings` | 201 Created, body echoes the reading; 200 OK with the stored reading when `meterId`, `takenAt` and `kwh` match one | 400: `meterId` blank, missing or longer than 64 characters, `takenAt` missing, not an ISO-8601 instant or outside `0000-01-01T00:00:00Z`..`9999-12-31T23:59:59Z`, `kwh` missing, negative, or with more than 12 integer digits or 30 decimal places, or unreadable JSON. 404: meter not registered (`/problems/meter-not-found`). 409: same meter and time with another `kwh` (`/problems/reading-conflict`) |
 | `GET /meters/{id}` | 200 OK, `{"id", "type", "unit"}` | 404: meter not registered |
 | `GET /readings?meterId={id}` | 200 OK, JSON array ordered by `takenAt` (empty if none). Optional `from`, `to` (instants, inclusive), `page` (from 0), `size` (1 to 100, default 20). Without `meterId`: all meters | 400: invalid `from`, `to`, `page` or `size` |
 | `GET /readings/latest?meterId={id}` | 200 OK, the newest reading | 400: `meterId` missing. 404: meter not registered, or no reading (`/problems/reading-not-found`) |
