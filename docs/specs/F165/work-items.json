@@ -1,0 +1,15 @@
+[
+  {
+    "id": "WI-1",
+    "title": "Solar meters priced by GET /meters/{id}/cost as a credit: SOLAR added to CostController.PRICED_TYPES and a new CREDIT_TYPES; MonthlyCost.calculate gains a Direction that negates band amounts (kwh and rate stay positive), total rounded HALF_UP so a half cent of credit goes away from zero, zero never -0.00",
+    "ac_ids": ["AC-F165-1", "AC-F165-2", "AC-F165-3"],
+    "paths": [
+      "app/src/main/java/com/example/meter/billing/MonthlyCost.java",
+      "app/src/main/java/com/example/meter/billing/CostController.java",
+      "app/src/test/java/com/example/meter/billing/MonthlyCostTest.java",
+      "app/src/test/java/com/example/meter/billing/SolarCostTest.java",
+      "README.md"
+    ],
+    "depends_on": []
+  }
+]
