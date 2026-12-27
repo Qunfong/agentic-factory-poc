@@ -50,10 +50,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
         run: |
           set -euo pipefail
-          [[ "$RUN_ID" =~ ^[1-9][0-9]*$ ]] || { echo "::error::run id is not a number"; exit 1; }
-          jobs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs" --jq '.jobs[] | [.name, .conclusion] | @tsv')
+          [[ "$RUN_ID" =~ ^[1-9][0-9]*$ && "$RUN_ATTEMPT" =~ ^[1-9][0-9]*$ ]] || { echo "::error::run id or attempt is not a number"; exit 1; }
+          jobs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs" --jq '.jobs[] | [.name, .conclusion] | @tsv')
           conclusion_of() { awk -F'\t' -v name="$1" '$1 == name { print $2 }' <<< "$jobs"; }
           conclusions=$(conclusion_of required)
           n=$(printf '%s\n' "$conclusions" | grep -c . || true)
@@ -96,14 +97,15 @@ jobs:
           BRANCH: ${{ github.event.workflow_run.head_branch }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
           [[ "$BRANCH" =~ ^wi-([1-9][0-9]*)$ ]] || { echo "::error::agent branch must be wi-<issue number>"; exit 1; }
           issue="${BASH_REMATCH[1]}"
-          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ && "$RUN_ID" =~ ^[1-9][0-9]*$ ]] || { echo "::error::unexpected head sha or run id"; exit 1; }
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ && "$RUN_ID" =~ ^[1-9][0-9]*$ && "$RUN_ATTEMPT" =~ ^[1-9][0-9]*$ ]] || { echo "::error::unexpected head sha, run id or attempt"; exit 1; }
           base_sha=$(git merge-base "origin/$DEFAULT_BRANCH" "$HEAD_SHA")
-          jobs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs" --jq '.jobs[] | [.name, .conclusion, .id] | @tsv')
+          jobs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs" --jq '.jobs[] | [.name, .conclusion, .id] | @tsv')
           job_field() { awk -F'\t' -v name="$1" -v field="$2" '$1 == name { print $field }' <<< "$jobs"; }
           green=false
           if [ "$(job_field static 2)" = "success" ] && [ "$(job_field scope 2)" = "success" ]; then green=true; fi
