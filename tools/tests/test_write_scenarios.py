@@ -112,6 +112,9 @@ class PromptTest(unittest.TestCase):
     def test_the_writer_is_told_it_may_use_decimal_arithmetic(self):
         self.assertIn("java.math", w.SYSTEM)
 
+    def test_the_writer_is_told_that_unicode_escapes_are_refused(self):
+        self.assertIn("no \\u escapes", w.SYSTEM)
+
 
 class FamilyTest(unittest.TestCase):
     def cfg(self, **roles):

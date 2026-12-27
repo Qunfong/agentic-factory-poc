@@ -31,6 +31,7 @@ You have not seen the implementation. A test must fail when the behaviour is mis
 
 Answer with exactly one ```java block holding one compilable file:
 - package {package}; class {name}; JUnit 5; imports only from java.net, java.util, java.time, java.math and org.junit.jupiter.
+- Plain ASCII source with no \\u escapes anywhere, comments included; a file that has one is refused.
 - Read the base URL with System.getProperty("app.url", "http://localhost:8080") and use java.net.http.HttpClient.
 - For every criterion one or more @Test methods, each with @Tag("<criterion ID>") and @DisplayName quoting it.
 - The application is shared and never reset: create your own data with random ids, and compare totals by difference.
