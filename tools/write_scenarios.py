@@ -209,9 +209,10 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("issue", type=int)
     p.add_argument("--repo-dir", required=True)
-    p.add_argument("--repo", default=repo_slug.default_repo())
+    p.add_argument("--repo")
     p.add_argument("--app-url")
     a = p.parse_args(argv)
+    a.repo = a.repo or repo_slug.default_repo()
     if not a.repo:
         p.error("no GITHUB_REPOSITORY and no github.com origin remote: pass --repo OWNER/NAME")
     try:

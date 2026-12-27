@@ -193,8 +193,8 @@ Run with `--help` / `-Help` for team slugs, `--azure-openai-endpoint` and the ot
 **Personal account.** Bootstrap looks up whether `--org` is a user or an organisation, or takes `--owner-type user|org` for a dry run without network. A personal account has no teams, so code owners are logins and the team checks are skipped. A merge queue needs an organisation, so pass `--no-merge-queue`. With one maintainer, two weakenings are approved in [ADR 0002](docs/adr/0002-single-maintainer-bypass.md), each behind its own flag and off by default: `--admin-bypass-via-pr` lets repository admins merge a PR without an approving review. It bypasses only `factory-default-branch-review`, so required checks still block and direct pushes stay blocked. It also skips the squash-only setting, but linear history still holds, so a bypassed merge can squash or rebase and never adds a merge commit. `--allow-self-review` lets the production reviewer approve their own deploy. Run `--apply` only after the repo is public. Before that, GitHub Free refuses rulesets on the private repo, and bootstrap stops before it changes anything.
 
 ```bash
-tools/bootstrap.sh --org <your-login> --repo <your-repo> --po-logins <your-login> --release-owner <your-login> \
-  --factory-bot-login '<app-slug>[bot]' --factory-app-client-id <app-client-id> --no-merge-queue
+tools/bootstrap.sh --org '<your-login>' --repo '<your-repo>' --po-logins '<your-login>' --release-owner '<your-login>' \
+  --factory-bot-login '<app-slug>[bot]' --factory-app-client-id '<app-client-id>' --no-merge-queue
 ```
 
 This prints what it would do. Add `--apply` to execute. Add the two bypass flags only if you have read ADR 0002 and accept what they give up.

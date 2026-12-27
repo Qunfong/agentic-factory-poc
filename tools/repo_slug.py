@@ -2,11 +2,12 @@
 import os, pathlib, re, subprocess
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-GITHUB_URL = re.compile(r"(?:^|@|//)(?:[^/@]*@)?(?:ssh\.)?github\.com(?::\d+)?[:/]([\w.-]+)/([\w.-]+?)(?:\.git)?/?$")
+GITHUB_URL = re.compile(r"(?:(?:https?|ssh|git)://(?:[^/@]*@)?(?:ssh\.)?github\.com(?::\d+)?/|(?:[^/@:]+@)?github\.com:)"
+                        r"([\w.-]+)/([\w.-]+?)(?:\.git)?/?")
 
 
 def from_url(url):
-    match = GITHUB_URL.search(url.strip())
+    match = GITHUB_URL.fullmatch(url.strip())
     return f"{match.group(1)}/{match.group(2)}" if match else ""
 
 

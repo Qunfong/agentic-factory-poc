@@ -11,7 +11,6 @@ from check_tier import diff_tier, parse_risk_map  # noqa: E402
 import repo_slug  # noqa: E402
 from review import MARKER, QUORUM  # noqa: E402
 
-DEFAULT_REPO = repo_slug.default_repo()
 BASE = "master"
 REVIEW_AUTHOR = "github-actions[bot]"
 REQUIRED_CHECK = "required"
@@ -217,9 +216,11 @@ def main(argv=None, github=None, confirm=input):
     p.add_argument("--reason", required=True)
     p.add_argument("--accept", action="append", default=[])
     p.add_argument("--dry-run", action="store_true")
-    p.add_argument("--repo", default=DEFAULT_REPO)
+    p.add_argument("--repo")
     a = p.parse_args(argv)
-    if not a.repo and github is None:
+    if github is None:
+        a.repo = a.repo or repo_slug.default_repo()
+    if github is None and not a.repo:
         p.error("no GITHUB_REPOSITORY and no github.com origin remote: pass --repo OWNER/NAME")
     try:
         if not a.reason.strip():

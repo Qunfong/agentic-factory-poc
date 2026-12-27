@@ -20,7 +20,9 @@ class FromUrlTest(unittest.TestCase):
 
     def test_other_hosts_and_local_paths_give_nothing(self):
         for url in ("", "https://gitlab.com/acme/factory.git", "https://notgithub.com/acme/factory",
-                    "https://example.com/github.com/acme/factory", "/srv/git/factory.git"):
+                    "https://example.com/github.com/acme/factory", "/srv/git/factory.git",
+                    "https://evil.example/x@github.com/acme/factory", "/srv//github.com/acme/factory",
+                    "https://evil.example/a//github.com/acme/factory.git"):
             with self.subTest(url=url):
                 self.assertEqual(repo_slug.from_url(url), "")
 
@@ -47,18 +49,31 @@ class DefaultRepoTest(unittest.TestCase):
             self.assertEqual(repo_slug.default_repo(self.checkout()), "")
 
 
-class SoloMergeDefaultRepoTest(unittest.TestCase):
-    def reloaded(self, environment, url):
+class LazyDefaultRepoTest(unittest.TestCase):
+    def resolved(self, main, argv):
+        with unittest.mock.patch.object(repo_slug, "default_repo", return_value="acme/factory") as resolve:
+            with contextlib.redirect_stderr(io.StringIO()):
+                with unittest.mock.patch.object(sys, "stdout", io.TextIOWrapper(io.BytesIO(), encoding="utf-8")):
+                    main(argv)
+        return resolve.call_count
+
+    def test_importing_solo_merge_resolves_nothing(self):
         self.addCleanup(importlib.reload, solo_merge)
-        with unittest.mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": environment}):
-            with unittest.mock.patch.object(repo_slug, "origin_url", return_value=url):
-                return importlib.reload(solo_merge).DEFAULT_REPO
+        with unittest.mock.patch.object(repo_slug, "default_repo") as resolve:
+            importlib.reload(solo_merge)
+        resolve.assert_not_called()
 
-    def test_it_follows_the_environment(self):
-        self.assertEqual(self.reloaded("env/repo", "git@github.com:acme/factory.git"), "env/repo")
+    def test_solo_merge_resolves_only_without_the_flag(self):
+        with unittest.mock.patch.object(solo_merge, "run"), unittest.mock.patch.object(solo_merge, "GitHub") as github:
+            self.assertEqual(self.resolved(solo_merge.main, ["7", "--reason", "x", "--repo", "given/repo"]), 0)
+            self.assertEqual(self.resolved(solo_merge.main, ["7", "--reason", "x"]), 1)
+        self.assertEqual([call.args for call in github.call_args_list], [("given/repo",), ("acme/factory",)])
 
-    def test_it_follows_the_origin_remote(self):
-        self.assertEqual(self.reloaded("", "git@github.com:acme/factory.git"), "acme/factory")
+    def test_write_scenarios_resolves_only_without_the_flag(self):
+        with unittest.mock.patch.object(write_scenarios, "write") as write:
+            self.assertEqual(self.resolved(write_scenarios.main, ["7", "--repo-dir", "x", "--repo", "given/repo"]), 0)
+            self.assertEqual(self.resolved(write_scenarios.main, ["7", "--repo-dir", "x"]), 1)
+        self.assertEqual([call.args[0].repo for call in write.call_args_list], ["given/repo", "acme/factory"])
 
 
 class NoRepoTest(unittest.TestCase):
@@ -72,8 +87,7 @@ class NoRepoTest(unittest.TestCase):
 
     def test_solo_merge_asks_for_the_repo(self):
         with unittest.mock.patch.object(sys, "stdout", io.TextIOWrapper(io.BytesIO(), encoding="utf-8")):
-            with unittest.mock.patch.object(solo_merge, "DEFAULT_REPO", ""):
-                self.run_without_repo(solo_merge.main, ["7", "--reason", "x"])
+            self.run_without_repo(solo_merge.main, ["7", "--reason", "x"])
 
     def test_write_scenarios_asks_for_the_repo(self):
         self.run_without_repo(write_scenarios.main, ["7", "--repo-dir", "x"])
