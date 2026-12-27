@@ -1,0 +1,15 @@
+[
+  {
+    "id": "WI-1",
+    "title": "GET /meters/{id}/consumption?from=&to= returns per-UTC-date kWh sums for one meter (0 for empty dates, 404 meter-not-found, 400 for missing/malformed dates, from after to, or more than 31 dates)",
+    "ac_ids": ["AC-F115-1", "AC-F115-2", "AC-F115-3", "AC-F115-4", "AC-F115-5", "AC-F115-6", "AC-F115-7", "AC-F115-8"],
+    "paths": [
+      "app/src/main/java/com/example/meter/ReadingController.java",
+      "app/src/main/java/com/example/meter/InvalidQueryParameterException.java",
+      "app/src/main/java/com/example/meter/MeterProblemHandler.java",
+      "app/src/test/java/com/example/meter/DailyConsumptionTest.java",
+      "README.md"
+    ],
+    "depends_on": []
+  }
+]
