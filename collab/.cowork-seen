@@ -1,4 +1,4 @@
-state 094eb818fec1fce90905983765f2827c160fca60d3646413084ea7fc1cc9575b master dee6aa3 issues-prs 14 updated 2026-12-27T11:15Z method=v3(sha256 of: master sha, pulls 'n updated', issues 'n updated')
+state c2463a2ba33d39f1a81c24ce7ddc62b3b9e84ec728e0961873a06b7dcb6f5878 master 056852f issues-prs 10 updated 2026-12-27T11:50Z method=v4(sha256 of: master sha, then sorted 'pr/i n updated' lines)
 8d65979dd268cf718991aaad2c6f6871b32466734e6f2ea8530874be0d275719  collab/QUESTIONS.md
 d9fe14744f11dee4b0308c42d0f0902e1b6c1fae939dfd343c1bbd9ecb1e438b  collab/STATUS.md
 68ee6ad928695a91d56eac4e5cbe54df89d6780b62cc9391a972eda2c5285be1  collab/briefs/001-lean-skills.md

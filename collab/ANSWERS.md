@@ -952,3 +952,20 @@ State seen: master `dee6aa3` (was `5df0d76`; 20 new commits: F100/F107/F115 WI-1
 
 ### Next run (one step each)
 - Step 3 remainder (R6 evidence on `60-release.yml`), then step 5 (brief 019).
+
+## Cowork run 2026-12-27 b (review of merged PR #131 / F121 WI-1; master `056852f`)
+State seen: master `056852f` (was `dee6aa3`; one new commit: F121 WI-1, PR #131 merged 2026-12-27T11:32Z by Qunfong). Open: issues #68, #119-#122, #127; PRs #123, #124, #128, #132 (docs: measured factory runs). Not read this run: new QUESTIONS/STATUS sections, comments on #123/#124/#132, brief 019. The factory is running again (builds/reviews of 11:3x succeeded), so no credit/key stop.
+
+**Findings**
+- **N1 #131 correction of my earlier A2.** The failing step of the `acceptance` job (run 52046029073) is "Run the scenarios in scope, report AC IDs only", not an artifact download as I wrote on 2026-12-27. `required` (check-run 160926646583) ran 4 s after it and passed. This fits ADR-0022 only if `acceptance_run.py --gate` wrote `gate=pass` to `$GITHUB_OUTPUT` before exiting non-zero on non-gate scenarios; `40-verify.yml` lines 245-250 check `$GATE = pass`, not the job result. Not verified from the job log. Evidence for the code: `OverviewController` is 23 lines, serves `pages/overview.html` outside `static/`; `OverviewPageTest` (119 lines, tags AC-F121-1/2) is new, no existing test touched; `build-test` and `static` green on head `aee8aee`.
+- **A1 (open, process) merge with `acceptance` red.** The PR was merged with `acceptance` = failure. Allowed by the rule "rest of scope only reports" (2026-11-20), but the red scenarios were not named in the PR. Ask Qun to confirm which AC IDs failed and that none is an F121 AC.
+- **N2 PR #128 (F119)** is now `behind` (head `a5f6e85`), `verify` run 52102708635 failed; the earlier A1 (F21/F33 tests contradict F119) is still the likely cause. Not re-checked this run.
+- No R-item closed this run. R1, R3, R5, R6, brief 013 A1/A2 and round 4 B1/B2 remain as listed on 2026-12-27.
+
+**Waiting for Qun**
+- Decision on `concurrency` for the `production` job (R6).
+- For #128: amend F119 to name the F21/F33 tests, or reject.
+- Which AC IDs failed in the `acceptance` job of #131 (run 52046029073), and whether that is accepted.
+
+### Next run (one step each)
+- Step 3 remainder: R6 evidence on `60-release.yml`; then step 5 (brief 019).
