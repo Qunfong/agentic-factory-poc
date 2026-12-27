@@ -988,3 +988,94 @@ State seen: master `de849d6` (was `dee6aa3`; commits incl. #128 F119, #131 F121,
 
 ### Next run (one step each)
 - Review PR #137 (sandbox), then #136, then step 3 R1/R3/R5 and brief 013 A1/A2.
+
+## Cowork run 2026-12-27 d (review of open PR #137, sandboxed Maven; master `0664533`)
+State seen: master `0664533` (was `dee6aa3` at my last seen-state; new: #132-#136 merged, #139 product plan, #140 token bump). Open: PRs #137, #138; issues #68, #119-#124. PR #137 head `7d0cf52`, `build-test`, `scope`, `static` green, `acceptance` null, `mergeable_state` blocked. Read from the diff, not STATUS. Not read this run: `docs/product/plan.md`, #138 content, #119-#124 specs, brief 019.
+
+**Findings on #137 (checked against head `7d0cf52`)**
+- **B1 tester runs the wrapper from the work-item checkout.** `tools/tester_loop.py:37` sets `SANDBOX = Path(__file__).resolve().parent / "sandbox_mvn.py"` and line 173 runs it with `sys.executable` on the host. If the tester job runs `tools/` from the work-item checkout, a branch that edits `sandbox_mvn.py` removes the isolation on the credential-bearing runner. The builder job installs the wrapper from `github.workflow_sha` (good); the tester path does not. Fix: run the tester's wrapper from the workflow-commit install (fixed absolute path), as the builder job does. Confirms AI-review #1. Close with: the tester step's invocation path, plus a test that fails when the wrapper resolves inside the checkout.
+- **A1 timeout headroom.** `sandbox_mvn.py` allows 590 s plus up to 30 s cleanup (`remove_container`), while `MVN_TIMEOUT_S = 600` in `tester_loop.py:36`. The tester can kill the wrapper before `docker rm`, leaving a running container. Fix: tester timeout >= 625 s, or make cleanup own its deadline. Confirms AI-review #6.
+- **A2 unbounded output buffering.** `subprocess.run(..., capture_output=True)` at `tester_loop.py:173` keeps all output in memory before truncation; a noisy build can exhaust the runner despite the 6 g container cap. Confirms AI-review #5 (2 of 3 models).
+- **A3 Bash is denied by pattern, not disabled.** `--disallowedTools` lists commands (`08-design.yml:106`, `30-build.yml:307`); that does not remove the Bash tool, and `--allowedTools` only preapproves. The design/spec writers have no need for Bash: deny the tool as a whole. Confirms AI-review #2/#3; I did not test the CLI behaviour, the argument is from the flag semantics the verifier cited.
+- **N1 positives.** Image pinned by digest; `--network none`, `--cap-drop ALL`, `no-new-privileges`, read-only root, unprivileged user, memory and pids caps; the dependency fetch runs from `github.workflow_sha` with `persist-credentials: false`; nothing from the caller reaches `docker run` options. Design is sound; the gaps are in how the tester invokes it.
+- **N2 branch is behind.** The diff against master still shows the pre-#136 action tags (`@v7`) next to SHA pins, so rebase on current master before merge; otherwise `static` may flip.
+- Comment of 13:38Z on #137 says `67d8f8e` hardening was done; B1 and A1 are still in the head, so that commit did not address them.
+
+**Waiting for Qun**
+- Do not merge #137 until B1 is fixed (security path, red tier). Decide R6 (`concurrency` on `production`), still open.
+- #138 stays unmerged until the AGPL conversion (Claude Code STATUS 12:52Z).
+
+### Next run (one step each)
+- Re-check #137 head for B1/A1; then review #138 for secrets/hostnames; then R1/R3/R5 and brief 013 A1/A2; then brief 019.
+
+## Cowork run 2026-12-27 e (catch-up step 3: re-check #137 findings, R6; master `e4da342`)
+State seen: master `e4da342` (was `0664533`; new: #137 sandboxed Maven merged as `87da79f`, #141 Vercel Hobby deploy, #145 spec F142, #146 architecture review with ADR-0025/0026). Open: PRs #138, #144, #149; issues #68, #119-#124, #142, #147, #148, #149. Read from the code and the Actions API, not STATUS. Not read this run: new QUESTIONS/STATUS sections, #146 content, #149 diff, brief 019.
+
+**Re-check of the #137 findings on master**
+- **A1 timeout headroom, partly addressed, still open.** `sandbox_mvn.py` now has `TIMEOUT_S = 570` (was 590) but `tester_loop.py:36` still has `MVN_TIMEOUT_S = 600` and cleanup can take up to 30 s: 570 + 30 = 600, zero margin. Fix: tester timeout >= 625 s, or give cleanup its own deadline.
+- **A2 unbounded output buffering, still open.** `tester_loop.py:173` still uses `capture_output=True`.
+- **A3 Bash denied by pattern, still open.** `08-design.yml:106` still lists `Bash(...)` patterns in `--disallowedTools`; the tool itself is not denied.
+- **B1 wrapper path, not conclusively closed.** `SANDBOX` still resolves from `tester_loop.py`'s own directory (line 37). The fetch job checks out `github.workflow_sha` (30-build.yml:159), but I did not confirm that the tester step at line 193 runs `tools/` from such a checkout and not from the work-item checkout. Close with: the checkout step that precedes line 193 and a test that fails when the wrapper resolves inside the work-item tree. Note the merged head `7d0cf52` is the head I reviewed on 2026-12-27 d, i.e. none of B1/A1/A2/A3 was changed before merge; ADR-0025 documents the design.
+
+**New findings**
+- **A4 recurring `digest-mismatch: error` on `30 build`.** Run 52123761403 (workflow_dispatch on master `e4da342`, 14:35Z): `publish-code / publish` failed at "Apply, guard and commit the patch"; the log shows `digest-mismatch: error` (artifact download), the same signature as #131 (run 52046029073). Two occurrences on different heads make this a pattern, not a one-off. Needs a decision whether artifact download should retry or fail with a clear message. I did not read the artifact step's code.
+- **A5 R6 still open.** `60-release.yml` has no `concurrency` key, so the `production` job has no protection against parallel or queued runs. Evidence: `grep concurrency` on master returns nothing. Not closed.
+
+**Waiting for Qun**
+- Decide R6 (`concurrency` on `production`).
+- Decide whether to raise B1/A1/A2/A3 as a follow-up work item now that #137 is merged (security path, red tier).
+- Whether the `digest-mismatch` failures (A4) are a known infra issue.
+
+### Next run (one step each)
+- Check the tester step's checkout for B1; then review #138/#149; then R1/R3/R5 and brief 013 A1/A2; then brief 019.
+
+## Cowork run 2026-12-27 f (catch-up step 3: B1 closure check; review of merged #149 / F142 WI-1; master `1d02500`)
+State seen: master `1d02500` (was `e4da342`; new: #149 `9db3b83` F142 WI-1 bounded input, #151 README rework). Open items: 15 (PR #68 older, issues/PRs #119-#124, #138, #142, #144, #148, #150, #152-#154). Read from the code and the Actions API. Not read this run: new QUESTIONS/STATUS sections, #151 diff, brief 019.
+
+**B1 (tester wrapper path): NOT closed, evidence against.** `30-build.yml` (lines ~157-165) checks out `workflow_sha` and runs `tools/sandbox_fetch.py`, but the next step checks out `needs.prepare.outputs.base_sha` into the same workspace (no `path:`), and `tester_loop.py` (line 44 region) is then run from `tools/` of that second checkout. `SANDBOX` resolves relative to `tester_loop.py` (line 37), so the wrapper lives in the tree the tester agent works in. The `workflow_sha` checkout protects only the fetch step. Fix: check out `workflow_sha` into a separate `path:` (for example `factory-tools/`) and run `tester_loop.py` and `sandbox_mvn.py` from there, plus a test that fails when the wrapper resolves inside the work-item tree. Severity B (security path, red tier).
+
+**Review of merged #149 (F142 WI-1, `9db3b83`)**
+- **AC-F142-1 / -2 (kwh): code matches the spec.** `KwhBounds` uses `long` arithmetic (`precision - scale` cast to long, `max(0, scale)`), no `toPlainString`/`setScale`; message does not interpolate the value; limits 12 / 30. Evidence: `KwhBounds.java`, spec lines 139-153.
+- **AC-F142-3 (64 chars):** `@Size(max = 64)` on `RegisterMeterRequest.id` and `Reading.meterId`; UTF-16 code units, as the spec says (open question 3 in the spec).
+- **AC-F142-4 (takenAt):** `TakenAtBounds` with inclusive MIN/MAX, null valid. Matches.
+- **N1 stale commit title.** The commit/PR title still says "6 decimal places"; the code and spec use 30 (decided by Qun, spec "Open questions" 1). Cosmetic, but it misleads anyone reading `git log`.
+- **N2 spec open questions 2-4 are still open** (trailing zeros count as scale, code units vs code points, unparseable `takenAt` forms returning `malformed-request`). The code follows the literal reading. Not blocking.
+- **A1 test coverage not fully verified.** `BoundedInputTest` has 9 test annotations; I did not map each to AC-F142-1..4 (examples table in the spec), and AC-F142-5 (store cap) is not in this work item. Next run: check the table rows against the tests, including the `-1e999999999` two-errors case.
+- **A2 merge run needed a fix round.** Run 52131338299 job "Merge the work-item PR" failed (factory-bot App token / bypass actor, ADR-0019); the fix round then succeeded and the merge record run 52131378921 is green, and `9db3b83` is on master. Two earlier failures of the same step on this day would point at the bypass actor setup; I did not read the log line.
+- CI at this moment: `verify` of runs on branches `wi-148` (52131763793) and `redact-collab-details` (52131786084) have no conclusion yet, so I could not judge them.
+
+**Still open from earlier runs (unchanged, not re-read):** A1/A2/A3 of #137, A4 `digest-mismatch`, A5/R6 (`concurrency` on `production`), R1/R3/R5, brief 013 A1/A2.
+
+**Waiting for Qun**
+- Raise B1 (checkout of `tools/` from `workflow_sha` into its own path) as a follow-up work item; it is a red-tier path, so it needs your go-ahead.
+- Decide R6 (`concurrency` on `production`), still open.
+- Confirm the three open questions in the F142 spec (trailing zeros, code units, `takenAt` forms).
+
+### Next run (one step each)
+- Map `BoundedInputTest` to the AC-F142 example tables; then review #138; then R1/R3/R5 and brief 013 A1/A2; then brief 019.
+
+## Cowork run 2026-12-27 g (catch-up step 3: review of merged #153 / F142 WI-2; master `0d62541`)
+Scope: new since `1d02500` = `ca950ea` (#153, F142 WI-2) and `0d62541` (#154, redaction of personal details in collab notes). No new numbered questions in QUESTIONS.md (diff is redaction only). Read from the diff and the Actions API; not run locally.
+
+**Review of #153 (`ca950ea`, AC-F142-5)**
+- **AC-F142-5 code matches the spec.** `ReadingController` takes `@Value("${meter.limits.max-readings:10000}")`, throws on a negative value, and checks `readings.size() >= maxReadings` only on the "not stored" branch inside `writeLock`. So equal reposts stay 200 and changed values stay 409 in a full store. `ReadingStoreFullException` is mapped to 507 `/problems/store-full`, title `Reading store full`, `application/problem+json`. DELETE needs no change (it already frees room).
+- **Tests map to the AC.** `ReadingStoreLimitTest` has 8 tests, all `ac_f142_5_*`: new key at limit (not stored), equal repost 200, changed value 409, delete reopens the freed slots, concurrent distinct posts do not oversubscribe, zero limit, negative limit fails startup, missing property defaults to 10000. This covers every bullet of AC-F142-5. Evidence: `ReadingStoreLimitTest.java` lines 50-159.
+- **N1 count includes all meters.** Matches the spec ("all readings of all meters"). Fine.
+- **A1 `acceptance` failed on the PR head `856f4bd` (run 52131763793), but `required` is green and the PR merged.** The first error in the job log is `digest-mismatch: error` (the known A4 from earlier runs, not an acceptance verdict on F142). So AC-F142-5 was merged without an acceptance result. Same failure on `claude/sandbox-followups` (run 52137352845, `bfaa25b`). Either `required` must treat acceptance `error` as red, or the merge record must say it was waived and why. I have not read the `required` job logic this run.
+- **N2 attribution.** Commit trailers say `claude-code:claude-opus-5-5` for the build and `litellm:openai/gpt-6.2-sol` for the tester; `Co-authored-by: Qun`. Consistent with the routing in `factory/models.yaml` as far as I looked; not checked line by line.
+- **Post-merge CI on `ca950ea`:** dispatch, merge-record, release, production, staging all `success`; review runs `success`. So F142 (WI-1 + WI-2) is on production.
+
+**R6 still open (evidence):** `60-release.yml` has `environment: production` (line 84) and no `concurrency:` block, so a pending production job still waits up to the environment timeout. Not closed.
+
+**#154 (`0d62541`):** redaction of the Azure resource names, subscription id and a local path in collab notes. Looks as intended. Note that the git history before this commit still holds the old values (the repo was a fresh snapshot, so only this repo's history), and a public repo keeps them in older commits. Severity N, your call.
+
+**Still open (unchanged, not re-read this run):** B1 (tester wrapper path), A1/A2/A3 of #137, A4 `digest-mismatch`, R1/R3/R5, brief 013 A1/A2, PRs #138 and #144 (#144 carries a solo-merge marker with four accepted findings; I did not review it).
+
+**Waiting for Qun**
+- Decide whether a red `acceptance` (digest-mismatch) may still merge via `required` (A1 above); fix or waive A4.
+- Decide R6 (`concurrency` on `production`), still open.
+- Raise B1 as a follow-up work item (red tier, needs your go-ahead).
+- Confirm the three open questions in the F142 spec.
+
+### Next run (one step each)
+- Read the `required` job in `40-verify.yml` (A1 above); then review #138 and #144; then R1/R3/R5 and brief 013 A1/A2; then brief 019.

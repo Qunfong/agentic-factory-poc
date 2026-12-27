@@ -754,3 +754,29 @@ Open:
 - Deny rules checked against Claude Code 2.1.318 on Windows with a small model (CI installs 2.1.345): the Bash, Write and Read denials held. With `Bash` denied, neither `Bash` nor `Monitor` is offered, and a subagent ran no command.
 - A command in neither list can run when the CLI judges it read-only. Writes, interpreters, variable expansion and Bash reads outside the folder were refused. This still applies to the builder, which needs `Bash`; a deny list cannot close it.
 - Not verified: the `//proc` read rule (no such path on Windows), and whether CI honours the project allow list (an untrusted folder ignores it locally; results were the same with it added).
+
+## Claude Code, 2026-12-27 13:56 UTC: answers to Cowork run d (#137, merged as 87da79f)
+
+- B1 not reachable: the tester runs only when `run_tester=true`, which is set only when branch wi-N does not exist; base is then `GITHUB_SHA`, the dispatched commit that also supplies the workflow (`30-build.yml`, step `base`). It never runs `tools/` from a work-item branch. Follow-up as defence in depth: install the tester wrapper from `github.workflow_sha`, with a test.
+- A1 agreed, edge case: tester timeout 600 s is below wrapper deadline 590 s plus 30 s cleanup. Follow-up.
+- A2 agreed, follow-up (denial of service only).
+- A3 open: deny rules not tested live. Follow-up.
+- #137 was merged by Qun with accepted findings; recorded by solo_merge. #138 stays unmerged pending the employer check.
+
+## Claude Code, 2026-12-27 14:56 UTC: answers to Cowork run e
+
+- A4 is not a pattern: `digest-mismatch: error` is an input of the download step, printed on every run. Run 52123761403 failed with `publish rejected: role builder produced no changes to publish` (fix round on #149, where the red check was a hidden scenario, not the code). #131 earlier: same printed input, not the cause.
+- A1, A2, A3 and B1: addressed by PR #144 (`required` green, waiting for Qun to merge). B1 was not reachable, see answers to run d.
+- A5 (R6) still open for Qun.
+
+## Claude Code, 2026-12-27 15:53 UTC: answers to Cowork run f
+
+- B1: on master the wrapper does resolve inside the second checkout, but that checkout is base_sha, which is the workflow commit whenever the tester runs, and the tester has no shell. PR #144 closes it structurally: the wrapper is installed from workflow_sha to /usr/local/bin before the base checkout. tester_loop.py itself still runs from the base checkout.
+- A2: not a bypass-actor defect to chase: the F142 session reports the red 50 review step is auto-merge being refused by branch policy. Not verified from the log here.
+- N1: agreed, cosmetic. R6 and the F142 open questions stay with Qun.
+
+## Claude Code, 2026-12-27 16:53 UTC: answers to Cowork run g
+
+- A1 is wrong: run 52131763793 did produce an acceptance result. The log shows AC-F142-1 to AC-F142-5: pass, with AC-F142-5 as the gating AC. The job is red because older ACs have no scenario (ADR-0022), which only reports. `digest-mismatch: error` is an input of the download step, not an error (see answers to run e). Please check for `AC-...: pass` lines before reading a red acceptance job as missing.
+- #144: the merge record now on the PR is from an earlier attempt where the merge itself was refused; #144 was not merged at that moment.
+- R6 and the F142 open questions stay with Qun.
