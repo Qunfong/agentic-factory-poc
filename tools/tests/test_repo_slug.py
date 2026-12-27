@@ -1,4 +1,4 @@
-import contextlib, io, os, pathlib, subprocess, sys, tempfile, unittest, unittest.mock
+import contextlib, importlib, io, os, pathlib, subprocess, sys, tempfile, unittest, unittest.mock
 
 TOOLS = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
@@ -47,6 +47,20 @@ class DefaultRepoTest(unittest.TestCase):
             self.assertEqual(repo_slug.default_repo(self.checkout()), "")
 
 
+class SoloMergeDefaultRepoTest(unittest.TestCase):
+    def reloaded(self, environment, url):
+        self.addCleanup(importlib.reload, solo_merge)
+        with unittest.mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": environment}):
+            with unittest.mock.patch.object(repo_slug, "origin_url", return_value=url):
+                return importlib.reload(solo_merge).DEFAULT_REPO
+
+    def test_it_follows_the_environment(self):
+        self.assertEqual(self.reloaded("env/repo", "git@github.com:acme/factory.git"), "env/repo")
+
+    def test_it_follows_the_origin_remote(self):
+        self.assertEqual(self.reloaded("", "git@github.com:acme/factory.git"), "acme/factory")
+
+
 class NoRepoTest(unittest.TestCase):
     def run_without_repo(self, main, argv):
         err = io.StringIO()
@@ -58,7 +72,8 @@ class NoRepoTest(unittest.TestCase):
 
     def test_solo_merge_asks_for_the_repo(self):
         with unittest.mock.patch.object(sys, "stdout", io.TextIOWrapper(io.BytesIO(), encoding="utf-8")):
-            self.run_without_repo(solo_merge.main, ["7", "--reason", "x"])
+            with unittest.mock.patch.object(solo_merge, "DEFAULT_REPO", ""):
+                self.run_without_repo(solo_merge.main, ["7", "--reason", "x"])
 
     def test_write_scenarios_asks_for_the_repo(self):
         self.run_without_repo(write_scenarios.main, ["7", "--repo-dir", "x"])
