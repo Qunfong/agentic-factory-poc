@@ -1,4 +1,4 @@
-import argparse, dataclasses, json, os, pathlib, sys
+import argparse, dataclasses, itertools, json, os, pathlib, sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import solo_merge  # noqa: E402
@@ -10,6 +10,7 @@ RELEASE_FAILURES = {"failure", "timed_out", "startup_failure"}
 GATED_KINDS = {"feature", "design"}
 INTENT_GATE = "gate:intent-approved"
 STUCK_LABELS = ("factory:builder-failed", "factory:tester-failed", "escalated", "infra-failure", "blocked")
+PAGE_SIZE = 100
 REASON = "sole maintainer, no second reviewer available"
 RELEASE, DEPLOY, WORK_PR, OTHER_PR, STUCK, UNGATED, DEPENDENT = range(7)
 
@@ -40,10 +41,17 @@ def clean(text, limit=90):
     return printable if len(printable) <= limit else printable[:limit - 3] + "..."
 
 
+def all_runs(github, path):
+    for page in itertools.count(1):
+        runs = github.get(f"{path}per_page={PAGE_SIZE}&page={page}")["workflow_runs"]
+        yield from runs
+        if len(runs) < PAGE_SIZE:
+            return
+
+
 def failed_releases(github):
-    runs = github.get(f"actions/workflows/{RELEASE_WORKFLOW}/runs?per_page=50")["workflow_runs"]
     items = []
-    for run in runs:
+    for run in all_runs(github, f"actions/workflows/{RELEASE_WORKFLOW}/runs?"):
         if run["conclusion"] == "success":
             break
         if run["conclusion"] in RELEASE_FAILURES:
@@ -55,13 +63,14 @@ def failed_releases(github):
 
 def pending_production(github):
     items = []
-    for run in github.get("actions/runs?status=waiting&per_page=100")["workflow_runs"]:
+    for run in list(all_runs(github, "actions/runs?status=waiting&")):
         for pending in github.get(f"actions/runs/{run['id']}/pending_deployments"):
             if pending["environment"]["name"] != "production":
                 continue
-            command = (f"gh api -X POST repos/{github.repo}/actions/runs/{run['id']}/pending_deployments "
+            command = ("$why = Read-Host 'why approve production'; if ($why) { "
+                       f"gh api -X POST repos/{github.repo}/actions/runs/{run['id']}/pending_deployments "
                        f"-F \"environment_ids[]={pending['environment']['id']}\" -f state=approved "
-                       f"-f \"comment=approved by maintainer\"")
+                       "-f \"comment=$why\" }")
             why = "built and on staging; production waits for your approval"
             if not pending["current_user_can_approve"]:
                 why = "production waits for approval, but your account may not approve it"
@@ -70,9 +79,10 @@ def pending_production(github):
     return items
 
 
-def solo_command(number, findings=()):
+def solo_command(repo, number, findings=()):
     accepts = "".join(f" --accept \"{i}=\"" for i in findings)
-    return f"python tools/solo_merge.py {number} --reason \"{REASON}\"{accepts}"
+    target = "" if repo == solo_merge.DEFAULT_REPO else f" --repo {repo}"
+    return f"python tools/solo_merge.py {number} --reason \"{REASON}\"{accepts}{target}"
 
 
 def open_findings(github, number):
@@ -92,7 +102,8 @@ def approve_and_merge(github, pr, facts):
     if approved_by_another(github.pages(f"pulls/{number}/reviews"), pr["user"]["login"], head):
         return "approved and green, only the merge is left" + note, merge
     return ("agent PR you did not push to: a normal approval works" + note,
-            f"gh pr review {number} -R {github.repo} --approve; if ($?) {{ {merge} }}")
+            f"gh api -X POST repos/{github.repo}/pulls/{number}/reviews -f commit_id={head} -f event=APPROVE; "
+            f"if ($?) {{ {merge} }}")
 
 
 def solo_step(github, number, facts, tier, kind, behind, refusals):
@@ -111,12 +122,11 @@ def solo_step(github, number, facts, tier, kind, behind, refusals):
         why += ", red tier: the tool asks you to type the PR number"
     if findings:
         why += f"; open findings {', '.join('#' + i for i in findings)}: write a reason after each = or fix them"
-    return why, solo_command(number, findings)
+    return why, solo_command(github.repo, number, findings)
 
 
-def pr_step(github, pr):
+def pr_step(github, pr, facts):
     number = pr["number"]
-    facts = github.pr(number)
     try:
         _, _, tier, kind, behind, refusals, _ = solo_merge.assess(github, number, {})
     except solo_merge.Refused as refusal:
@@ -129,6 +139,20 @@ def pr_step(github, pr):
     return solo_step(github, number, facts, tier, kind, behind, refusals)
 
 
+def consistent_pr_step(github, pr):
+    number = pr["number"]
+    facts = github.pr(number)
+    step = pr_step(github, pr, facts)
+    if github.pr(number)["headRefOid"] != facts["headRefOid"]:
+        return "the head moved while this was read, run again", "python tools/factory_status.py" + (
+            "" if github.repo == solo_merge.DEFAULT_REPO else f" --repo {github.repo}")
+    return step
+
+
+def own_branch(github, pr):
+    return (pr["head"]["repo"] or {}).get("full_name", "").lower() == github.repo.lower()
+
+
 def open_prs(github, pulls):
     items = []
     for pr in pulls:
@@ -136,10 +160,10 @@ def open_prs(github, pulls):
             continue
         number = pr["number"]
         try:
-            why, command = pr_step(github, pr)
+            why, command = consistent_pr_step(github, pr)
         except solo_merge.Refused as failure:
             why, command = str(failure), f"gh pr view {number} -R {github.repo} --web"
-        rank = WORK_PR if pr["head"]["ref"].startswith("wi-") else OTHER_PR
+        rank = WORK_PR if pr["head"]["ref"].startswith("wi-") and own_branch(github, pr) else OTHER_PR
         items.append(Item(rank, number, f"PR #{number} {pr['title']}", why, command))
     return items
 
@@ -159,7 +183,7 @@ def stuck_work(github, issue, pr_by_head):
 
 
 def open_issues(github, pulls):
-    pr_by_head = {pr["head"]["ref"]: pr["number"] for pr in pulls}
+    pr_by_head = {pr["head"]["ref"]: pr["number"] for pr in pulls if own_branch(github, pr)}
     items = []
     for issue in github.pages("issues?state=open&per_page=100"):
         if "pull_request" in issue:

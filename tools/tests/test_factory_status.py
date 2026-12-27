@@ -16,8 +16,9 @@ def review_body(commit=HEAD, findings=()):
     return f"<!-- factory-ai-review -->\n{rows}{open_lines}<details></details>\n<sub>commit {commit[:12]} · run 1</sub>"
 
 
-def pull(number=5, branch="wi-9", author="app/bot", draft=False):
-    return {"number": number, "title": f"title {number}", "draft": draft, "head": {"ref": branch},
+def pull(number=5, branch="wi-9", author="app/bot", draft=False, source="o/r"):
+    return {"number": number, "title": f"title {number}", "draft": draft,
+            "head": {"ref": branch, "repo": {"full_name": source}},
             "user": {"login": author}}
 
 
@@ -37,11 +38,15 @@ class FakeGitHub:
         self.tier_name, self.is_behind, self.pushed, self.reviews = tier, behind, set(pushed), list(reviews)
         self.body = review_body() if body is None else body
 
+    def page_of(self, runs, path):
+        number = int(path.rsplit("page=", 1)[1])
+        return {"workflow_runs": runs[(number - 1) * 100:number * 100]}
+
     def get(self, path):
         if path.startswith("actions/workflows/"):
-            return {"workflow_runs": self.runs}
+            return self.page_of(self.runs, path)
         if path.startswith("actions/runs?status=waiting"):
-            return {"workflow_runs": self.waiting}
+            return self.page_of(self.waiting, path)
         return [{"environment": {"name": "production", "id": 77}, "current_user_can_approve": True}]
 
     def pages(self, path):
@@ -80,7 +85,7 @@ def only(**facts):
 class PullRequestStepTest(unittest.TestCase):
     def test_agent_pr_not_pushed_by_me_is_approved_and_merged(self):
         command = only().command
-        self.assertIn("gh pr review 5 -R o/r --approve; if ($?) {", command)
+        self.assertIn(f"repos/o/r/pulls/5/reviews -f commit_id={HEAD} -f event=APPROVE; if ($?) {{", command)
         self.assertIn(f"--match-head-commit {HEAD}", command)
 
     def test_approved_agent_pr_only_needs_the_merge(self):
@@ -98,7 +103,7 @@ class PullRequestStepTest(unittest.TestCase):
 
     def test_open_findings_are_passed_as_empty_accepts(self):
         item = only(pushed=[ME], body=review_body(findings=[2]))
-        self.assertTrue(item.command.endswith('--accept "2="'))
+        self.assertTrue(item.command.endswith('--accept "2=" --repo o/r'))
         with self.assertRaises(solo_merge.Refused):
             solo_merge.parse_accepted(["2="])
 
@@ -113,6 +118,16 @@ class PullRequestStepTest(unittest.TestCase):
     def test_someone_elses_behind_pr_is_updated(self):
         item = only(bot=False, author="stranger", behind=True)
         self.assertEqual("gh pr update-branch 5 -R o/r", item.command)
+
+    def test_solo_merge_keeps_a_non_default_repo(self):
+        self.assertTrue(only(pushed=[ME]).command.endswith(" --repo o/r"))
+        self.assertNotIn("--repo", status.solo_command(solo_merge.DEFAULT_REPO, 5))
+
+    def test_a_moved_head_prints_no_approval_or_merge(self):
+        github = FakeGitHub(pulls=[pull()])
+        reads = iter([github.facts, github.facts, {**github.facts, "headRefOid": "b" * 40}])
+        github.pr = lambda number: next(reads)
+        self.assertEqual("python tools/factory_status.py --repo o/r", status.collect(github)[0].command)
 
     def test_drafts_do_not_wait(self):
         self.assertEqual([], status.collect(FakeGitHub(pulls=[pull(draft=True)])))
@@ -130,6 +145,14 @@ class ReleaseTest(unittest.TestCase):
         item = status.collect(FakeGitHub(waiting=[{"id": 4, "head_sha": HEAD}]))[0]
         self.assertIn("repos/o/r/actions/runs/4/pending_deployments", item.command)
         self.assertIn('"environment_ids[]=77"', item.command)
+        self.assertTrue(item.command.startswith("$why = Read-Host"))
+        self.assertIn('"comment=$why" }', item.command)
+
+    def test_runs_beyond_the_first_page_are_read(self):
+        runs = [self.run_of(n, None) for n in range(100)] + [self.run_of(100, "failure")]
+        self.assertEqual([100], [i.number for i in status.collect(FakeGitHub(runs=runs))])
+        waiting = [{"id": n, "head_sha": HEAD} for n in range(101)]
+        self.assertEqual(101, len(status.collect(FakeGitHub(waiting=waiting))))
 
 
 class IssueTest(unittest.TestCase):
@@ -141,6 +164,11 @@ class IssueTest(unittest.TestCase):
         issues = [issue(1, "work-item", "blocked", body="Spec: docs/specs/F1/x.md\nDepends on: WI-1"),
                   issue(2, "feature"), issue(3, "work-item", "factory:builder-failed")]
         self.assertEqual([3, 2, 1], [i.number for i in status.collect(FakeGitHub(issues=issues))])
+
+    def test_a_fork_branch_does_not_stand_in_for_the_work_pr(self):
+        pulls = [pull(5, draft=True), pull(6, draft=True, source="stranger/r")]
+        item = status.collect(FakeGitHub(pulls=pulls, issues=[issue(9, "work-item", "escalated")]))[0]
+        self.assertIn("PR #5 is open", item.why)
 
     def test_pull_requests_in_the_issue_list_are_ignored(self):
         listed = {**issue(1, "feature"), "pull_request": {}}
