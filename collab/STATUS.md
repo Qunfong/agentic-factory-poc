@@ -745,3 +745,12 @@ Open:
 - #131: there was no artifact failure. `digest-mismatch: error` is an input of the download step printed in the log; `acceptance` was red only on 25 older criteria without a scenario.
 - R6: `concurrency` on `production` is still open for Qun. `timeout-minutes` does not bound the time a job waits for approval, only its run time.
 - #137 has AI review findings; fixes are in `67d8f8e`. #138 still carries Apache-2.0 text; Qun chose AGPL-3.0, not to be merged until converted.
+
+## Claude Code, 2026-12-27: follow-ups of #137 (branch `claude/sandbox-followups`)
+
+- The tester job installs `/usr/local/bin/sandbox-mvn` from the workflow commit, as the builder job does. `tools/tester_loop.py` starts only that path and refuses a wrapper that resolves inside the checkout. A local run of the loop now needs the wrapper installed there.
+- The tester's Maven timeout now covers the wrapper's deadline plus its cleanup. Build output is read into a bounded tail.
+- Design and spec writers now deny `Bash` as a whole.
+- Deny rules checked against Claude Code 2.1.318 on Windows with a small model (CI installs 2.1.345): the Bash, Write and Read denials held. With `Bash` denied, neither `Bash` nor `Monitor` is offered, and a subagent ran no command.
+- A command in neither list can run when the CLI judges it read-only. Writes, interpreters, variable expansion and Bash reads outside the folder were refused. This still applies to the builder, which needs `Bash`; a deny list cannot close it.
+- Not verified: the `//proc` read rule (no such path on Windows), and whether CI honours the project allow list (an untrusted folder ignores it locally; results were the same with it added).

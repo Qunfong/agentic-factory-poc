@@ -17,6 +17,7 @@ CACHE_PATH = "/m2"
 TIMEOUT_S = 570
 KILL_AFTER_S = 10
 HOST_DEADLINE_S = 590
+CLEANUP_TIMEOUT_S = 30
 TIMED_OUT = 124
 MEMORY = "6g"
 SCRATCH = "/tmp:rw,exec,nosuid,nodev,size=3g,mode=1777"
@@ -64,7 +65,7 @@ def offline_maven(app_dir, mvn_args):
 
 
 def remove_container(name):
-    subprocess.run(["docker", "rm", "--force", name], stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
+    subprocess.run(["docker", "rm", "--force", name], stdin=subprocess.DEVNULL, capture_output=True, timeout=CLEANUP_TIMEOUT_S)
 
 
 def main(argv=None):
@@ -81,8 +82,11 @@ def run_with_deadline(command):
     try:
         return subprocess.run(command, stdin=subprocess.DEVNULL, timeout=HOST_DEADLINE_S).returncode
     except subprocess.TimeoutExpired:
-        remove_container(command[command.index("--name") + 1])
         print(f"sandbox-mvn: stopped after {HOST_DEADLINE_S}s", file=sys.stderr)
+        try:
+            remove_container(command[command.index("--name") + 1])
+        except subprocess.TimeoutExpired:
+            print("sandbox-mvn: the container could not be removed", file=sys.stderr)
         return TIMED_OUT
 
 
