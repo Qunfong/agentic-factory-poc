@@ -121,4 +121,13 @@ public class MeterProblemHandler extends ResponseEntityExceptionHandler {
         fillDetail(problem);
         return ResponseEntity.status(HttpStatus.NOT_FOUND).contentType(MediaType.APPLICATION_PROBLEM_JSON).body(problem);
     }
+
+    @ExceptionHandler
+    ResponseEntity<ProblemDetail> readingNotFound(ReadingNotFoundException e) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.getMessage());
+        problem.setType(URI.create("/problems/reading-not-found"));
+        problem.setTitle("Reading not found");
+        fillDetail(problem);
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).contentType(MediaType.APPLICATION_PROBLEM_JSON).body(problem);
+    }
 }
