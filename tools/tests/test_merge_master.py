@@ -1,4 +1,5 @@
 import contextlib, io, pathlib, subprocess, sys, tempfile, unittest
+from unittest import mock
 
 TOOLS = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
@@ -130,6 +131,38 @@ class RunTest(unittest.TestCase):
 
         self.assertEqual(code, 0)
         self.assertIn("already contains", out)
+
+
+class ReadmeLinkTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = pathlib.Path(tmp.name).resolve()
+        self.worktree, self.outside = root / "worktree", root / "outside.md"
+        self.worktree.mkdir()
+        self.conflict = block(ROW, OURS, THEIRS).encode("utf-8")
+
+    def resolve_readme(self):
+        out = io.StringIO()
+        with mock.patch.object(merge_master, "git") as git, contextlib.redirect_stdout(out):
+            merge_master.resolve_readme(self.worktree)
+        git.assert_not_called()
+
+    def test_readme_reported_as_a_link_is_neither_written_nor_added(self):
+        readme = self.worktree / "README.md"
+        readme.write_bytes(self.conflict)
+        with mock.patch.object(pathlib.Path, "is_symlink", lambda path: path == readme):
+            self.resolve_readme()
+        self.assertEqual(readme.read_bytes(), self.conflict)
+
+    def test_readme_linking_outside_the_worktree_leaves_the_target_alone(self):
+        self.outside.write_bytes(self.conflict)
+        try:
+            (self.worktree / "README.md").symlink_to(self.outside)
+        except OSError:
+            self.skipTest("this account may not create symlinks")
+        self.resolve_readme()
+        self.assertEqual(self.outside.read_bytes(), self.conflict)
 
 
 class VerifyCommandsTest(unittest.TestCase):

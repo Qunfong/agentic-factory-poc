@@ -73,9 +73,13 @@ def paths(where, *args):
     return set(git(where, "diff", "--name-only", "-z", *args).stdout.split("\0")) - {""}
 
 
+def own_file(worktree, path):
+    return not path.is_symlink() and path.is_file() and path.resolve().parent == worktree.resolve()
+
+
 def resolve_readme(worktree):
     path = worktree / README
-    merged = resolve(path.read_bytes().decode("utf-8")) if path.exists() else None
+    merged = resolve(path.read_bytes().decode("utf-8")) if own_file(worktree, path) else None
     if merged is not None:
         path.write_bytes(merged.encode("utf-8"))
         git(worktree, "add", README)
