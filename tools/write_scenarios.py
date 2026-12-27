@@ -12,10 +12,10 @@ import argparse, os, pathlib, re, subprocess, sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import acceptance_run  # noqa: E402
+import repo_slug  # noqa: E402
 import responses_api  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-FACTORY_REPO = "Qunfong/agentic-factory-poc"
 PACKAGE = "com.example.acceptance"
 TIMEOUT_S = 300
 ATTEMPTS = 3
@@ -209,10 +209,13 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("issue", type=int)
     p.add_argument("--repo-dir", required=True)
-    p.add_argument("--repo", default=FACTORY_REPO)
+    p.add_argument("--repo", default=repo_slug.default_repo())
     p.add_argument("--app-url")
+    a = p.parse_args(argv)
+    if not a.repo:
+        p.error("no GITHUB_REPOSITORY and no github.com origin remote: pass --repo OWNER/NAME")
     try:
-        write(p.parse_args(argv))
+        write(a)
     except Exception as e:  # noqa: BLE001 - the person at the terminal needs the reason, not a traceback
         print(f"write_scenarios: {type(e).__name__}: {e}", file=sys.stderr)
         return 1
