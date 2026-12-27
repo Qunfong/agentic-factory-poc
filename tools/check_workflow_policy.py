@@ -537,6 +537,21 @@ def build_dispatchers_are_authorized(workflows):
     return out
 
 
+HOST_MAVEN_TOOL = re.compile(r"Bash\((?:[\w./-]*/)?mvn\b")
+DENIED_TOOLS = re.compile(r"--disallowedTools\s+\"[^\"]*\"")
+
+
+@rule
+def agents_run_maven_only_in_the_sandbox(workflows):
+    out = []
+    for name, job_id, job in jobs(workflows):
+        for s in steps(job):
+            allowed = DENIED_TOOLS.sub("", " ".join([str(s.get("run", "")), *map(str, (s.get("with") or {}).values())]))
+            if HOST_MAVEN_TOOL.search(allowed):
+                out.append(f"{name}:{job_id}: grants an agent Maven on the runner; grant Bash(sandbox-mvn:*)")
+    return out
+
+
 EGRESS_BLOCK = ("sudo -n iptables -A OUTPUT -m owner --uid-owner nobody ! -o lo -j REJECT",
                 "sudo -n ip6tables -A OUTPUT -m owner --uid-owner nobody ! -o lo -j REJECT",
                 'curl -sS --max-time 10 -o /dev/null https://api.github.com || { echo "::error::egress probe inconclusive',

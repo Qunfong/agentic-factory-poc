@@ -13,8 +13,9 @@ Quiet by design (Decision 4): stdout gets only step names, tool names, counts, e
 the final result line. Model text, tool arguments and file contents are written to the
 run-record transcript file (--out) instead, never printed.
 
-run_mvn's child process has the model's own API key removed from its environment (Decision 6):
-the loop holds the key, but nothing it can be told to execute should see it.
+run_mvn runs through tools/sandbox_mvn.py: a container with no network, no environment and no host files
+but a read-only app/. The loop holds the model key, so code the model wrote never runs on this host.
+run_mvn's child process also has the key removed from its environment (Decision 6). Docker is required.
 
 Usage: tools/tester_loop.py --prompt-file FILE --charter FILE --out FILE [--repo-root DIR]
 """
@@ -33,6 +34,8 @@ SCRUBBED_ENV_KEYS = ("AZURE_OPENAI_API_KEY",)
 MAX_TURNS = 60          # backstop only; the charter's max_active_minutes is the real limit
 MAX_FILE_BYTES = 200_000
 MVN_TIMEOUT_S = 600
+SANDBOX = pathlib.Path(__file__).resolve().parent / "sandbox_mvn.py"
+DOCKER_FAILED = 125
 BEGIN_MESSAGE = "Begin. Use only the tools provided; there is no shell, network or git access."
 
 TOOLS = [
@@ -166,10 +169,12 @@ def run_mvn(repo_root, args):
         raise ToolError(err)
     env = {k: v for k, v in os.environ.items() if k not in SCRUBBED_ENV_KEYS}
     try:
-        proc = subprocess.run(["mvn", *args], cwd=repo_root, env=env, capture_output=True, text=True,
+        proc = subprocess.run([sys.executable, str(SANDBOX), *args], cwd=repo_root, env=env, capture_output=True, text=True,
                               timeout=MVN_TIMEOUT_S)
     except subprocess.TimeoutExpired as e:
         raise ToolError(f"mvn timed out after {MVN_TIMEOUT_S}s") from e
+    if proc.returncode == DOCKER_FAILED:
+        raise ToolError("the maven sandbox could not start")
     tail = lambda s: s[-4000:]
     return {"exit_code": proc.returncode, "stdout": tail(proc.stdout), "stderr": tail(proc.stderr)}
 
