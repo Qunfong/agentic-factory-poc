@@ -83,9 +83,10 @@ jobs:
           BODY: ${{ github.event.issue.body }}
         run: |
           {
+            lt='&lt;'
             python3 tools/build_prompt.py spec-writer
-            echo; echo "## Feature issue #$ISSUE: $TITLE" | sed 's/</\&lt;/g'
-            echo '<untrusted-issue-text>'; echo "$BODY" | sed 's/</\&lt;/g'; echo '</untrusted-issue-text>'
+            echo; echo "## Feature issue #$ISSUE: ${TITLE//</"$lt"}"
+            echo '<untrusted-issue-text>'; echo "${BODY//</"$lt"}"; echo '</untrusted-issue-text>'
           } > "$RUNNER_TEMP/prompt.md"
           echo "PROMPT_FILE=$RUNNER_TEMP/prompt.md" >> "$GITHUB_ENV"
       - name: Spec writer (Claude, read-only token)
