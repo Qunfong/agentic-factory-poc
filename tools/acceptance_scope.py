@@ -12,7 +12,7 @@ Inputs are read only from places the PR cannot change:
   --base-specs   docs/specs at the PR's base commit (approved specs)
   --issues       `gh issue list --label work-item --state all --json number,title`
   --merged       `gh pr list --state merged --base <base> --json number,headRefName,isCrossRepository`
-Output (stdout, for $GITHUB_OUTPUT): kind=<wi|spec|other>, scope=<space-separated AC IDs> and,
+Output (stdout, for $GITHUB_OUTPUT): kind=<wi|spec|other>, scope=<space-separated AC IDs, waived:<AC ID> for "no_scenario" ones> and,
 for wi only, gate=<space-separated AC IDs>.
 Any error exits 1, so an unreadable input never turns into an empty scope.
 """
@@ -26,6 +26,7 @@ AC_TOKEN = re.compile(r"\bAC-[A-Za-z0-9-]*[A-Za-z0-9]")
 FEATURE_RE = re.compile(r"F([1-9][0-9]*)")
 WI_BRANCH = re.compile(r"wi-([1-9][0-9]*)")
 SPEC_BRANCH = re.compile(r"spec/(F[1-9][0-9]*)")
+WAIVED_PREFIX = "waived:"
 SPEC_PR_GLOBS = ("docs/specs/{feature}/**", "docs/adr/proposed-*.md")
 ISSUE_TITLE = re.compile(r"(F[1-9][0-9]*) ([^\s:]+): ")
 
@@ -185,6 +186,10 @@ def gate(target, work_items, titles, exempt):
     return sorted(set(acs_of(target.issue, titles, work_items)) - exempt)
 
 
+def scope_token(ac, exempt):
+    return f"{WAIVED_PREFIX}{ac}" if ac in exempt else str(ac)
+
+
 def outside_spec_paths(feature, changed):
     globs = [compile_glob(pattern.format(feature=feature)) for pattern in SPEC_PR_GLOBS]
     return sorted({p for p in changed if not any(g.matches(p) for g in globs)})
@@ -215,17 +220,18 @@ def main(argv=None):
         merged = merged_issues(json.loads(pathlib.Path(a.merged).read_text(encoding="utf-8")))
         work_items = load_work_items(a.base_specs)
         acs = scope(target, work_items, titles, merged)
-        gated = (gate(target, work_items, titles, load_exemptions(a.base_specs))
-                 if isinstance(target, WorkItemPR) else None)
+        exempt = load_exemptions(a.base_specs)
+        tokens = " ".join(scope_token(ac, exempt) for ac in acs)
+        gated = gate(target, work_items, titles, exempt) if isinstance(target, WorkItemPR) else None
     except (ScopeError, OSError, ValueError, KeyError, TypeError) as e:
         print(f"::error::acceptance scope: {e}", file=sys.stderr)
         return 1
     kind = {WorkItemPR: "wi", SpecPR: "spec", OtherPR: "other"}[type(target)]
     print(f"kind={kind}")
-    print(f"scope={' '.join(str(a) for a in acs)}")
+    print(f"scope={tokens}")
     if gated is not None:
         print(f"gate={' '.join(str(a) for a in gated)}")
-    print(f"acceptance scope ({kind}, {len(merged)} merged work items): {' '.join(map(str, acs)) or 'no ACs in scope'}",
+    print(f"acceptance scope ({kind}, {len(merged)} merged work items): {tokens or 'no ACs in scope'}",
           file=sys.stderr)
     return 0
 

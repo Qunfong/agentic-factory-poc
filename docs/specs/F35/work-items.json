@@ -4,6 +4,8 @@
     "title": "README HTTP API section: endpoints, status codes and curl examples",
     "ac_ids": ["AC-F35-1", "AC-F35-2", "AC-F35-3"],
     "paths": ["README.md"],
+    "no_scenario": ["AC-F35-1", "AC-F35-2", "AC-F35-3"],
+    "no_scenario_reason": "These criteria describe README.md text. A hidden scenario can only call the HTTP API.",
     "depends_on": []
   }
 ]
