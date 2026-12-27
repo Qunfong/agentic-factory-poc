@@ -1,0 +1,59 @@
+diff --git a/.github/workflows/40-verify.yml b/.github/workflows/40-verify.yml
+index eb52a9c..a24df8e 100644
+--- a/.github/workflows/40-verify.yml
++++ b/.github/workflows/40-verify.yml
+@@ -76,10 +76,11 @@ jobs:
+         env:
+           SEMGREP_IMAGE: semgrep/semgrep:1.182.1@sha256:451b3d875c00dac7ed5db5293e584a07de11449a409c10b3c2d2652f429630b6
+           SEMGREP_RULES_URL: https://semgrep.dev/c/p/java
+-          SEMGREP_RULES_SHA256: e187e2fcec0a22eeb5cebe112ad24e824b65fc12307375cf913be58286a1ba06
++          SEMGREP_RULES_SHA256: 688764191e3b6f6ac9b6901af129077868656d3e8620b8f22913dfe493f95166
+         run: |
+           install -d "$RUNNER_TEMP/semgrep"
+-          curl -fsSL -o "$RUNNER_TEMP/semgrep/java.yml" "$SEMGREP_RULES_URL"
++          curl -fsSL -o "$RUNNER_TEMP/semgrep-fetched" "$SEMGREP_RULES_URL"
++          python3 tools/canonical_semgrep_rules.py "$RUNNER_TEMP/semgrep-fetched" "$RUNNER_TEMP/semgrep/java.yml"
+           echo "$SEMGREP_RULES_SHA256  $RUNNER_TEMP/semgrep/java.yml" | sha256sum -c - || { echo "::error::semgrep ruleset digest changed: bump required"; exit 1; }
+           docker run --rm --network none \
+             -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/semgrep:/rules:ro" "$SEMGREP_IMAGE" \
+@@ -90,7 +91,7 @@ jobs:
+         # to resist that - a PR touching .github/** or factory/** already needs the red-floor
+         # tier and human review, which is the actual control; this check never claimed to add more.
+         env:
+-          SEMGREP_RULES_SHA256: e187e2fcec0a22eeb5cebe112ad24e824b65fc12307375cf913be58286a1ba06
++          SEMGREP_RULES_SHA256: 688764191e3b6f6ac9b6901af129077868656d3e8620b8f22913dfe493f95166
+         run: |
+           recorded=$(sed -n 's/^sha256: //p' factory/semgrep-p-java.ids)
+           [ "$recorded" = "$SEMGREP_RULES_SHA256" ] || {
+diff --git a/docs/adr/0009-supply-chain-pinning.md b/docs/adr/0009-supply-chain-pinning.md
+index 19d9542..4040915 100644
+--- a/docs/adr/0009-supply-chain-pinning.md
++++ b/docs/adr/0009-supply-chain-pinning.md
+@@ -12,7 +12,7 @@
+ - actionlint 1.7.12 and shellcheck v0.11.0 are sha256-checked downloads.
+ - gitleaks `v8.24.0` and Semgrep `1.182.1` run as digest-pinned images with `--network none`.
+ - Python requirements are hash-pinned and installed with `--require-hashes`. `tools/pin_requirements.py` refuses versions younger than **14 days**; exceptions go only through a committed `tools/young-pins.txt` (a red path).
+-- The Semgrep `p/java` rules are fetched at run time and checked against a pinned sha256. They are not vendored, because the Semgrep Rules License forbids redistribution (Q55).
++- The Semgrep `p/java` rules are fetched at run time, rewritten to one canonical form (`tools/canonical_semgrep_rules.py`) and checked against a pinned sha256. The registry serves the same rules as YAML or JSON depending on which client filled its CDN cache, so the pin covers the rules, not the wire bytes. The scanner reads the canonical file, so nothing outside the digest reaches it. They are not vendored, because the Semgrep Rules License forbids redistribution (Q55).
+ - Release builds without a Maven cache. Agent jobs have no cache.
+ 
+ ## Consequences
+diff --git a/factory/semgrep-p-java.ids b/factory/semgrep-p-java.ids
+index bc01f12..cf0bdaf 100644
+--- a/factory/semgrep-p-java.ids
++++ b/factory/semgrep-p-java.ids
+@@ -1,4 +1,5 @@
+ # IDs of the p/java ruleset pinned in .github/workflows/40-verify.yml (Q59 option c).
++# sha256 is over the output of tools/canonical_semgrep_rules.py, not over the fetched bytes.
+ # Not the rule bodies: the Semgrep Rules License v1.0 forbids redistributing those (Q55).
+ # Whoever bumps SEMGREP_RULES_SHA256 updates this file too, in the same commit, so the
+ # next rotation's git diff shows which rule IDs were added or removed (not content changes
+@@ -6,7 +7,7 @@
+ # This stops an honest re-pin from going stale; it is not tamper-resistant against a PR that
+ # edits this file and the workflow's pinned digest together (Q62 (a)) - that is the job of the
+ # red floor on .github/** and factory/** plus human review, same as for every other change here.
+-sha256: e187e2fcec0a22eeb5cebe112ad24e824b65fc12307375cf913be58286a1ba06
++sha256: 688764191e3b6f6ac9b6901af129077868656d3e8620b8f22913dfe493f95166
+ java.aws-lambda.security.tainted-sqli.tainted-sqli
+ java.aws-lambda.security.tainted-sql-string.tainted-sql-string
+ java.java-jwt.security.audit.jwt-decode-without-verify.java-jwt-decode-without-verify
