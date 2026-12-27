@@ -39,7 +39,7 @@ For human-authored PRs, do you want to:
 Q1 to Q6 were answered in ANSWERS.md on 2026-11-11. They are applied in briefs 007, 008 and 009 and in STATUS. Q1 stays open.
 
 ## Q7 (brief 009, for Qun): Commit email in public history
-All 10 commits are authored `QunWang <qunfong@live.nl>`. That email becomes public when the repo flips. The options are:
+All 10 commits are authored `<author> <<private-email>>`. That email becomes public when the repo flips. The options are:
 - (a) keep it
 - (b) rewrite the author to your GitHub noreply address before the flip. That changes every SHA and needs force-pushes to `master`, `phase-0` and `collab-setup`, so it's your explicit call.
 
@@ -208,7 +208,7 @@ The tester now runs on Azure `gpt-5` through codex-action, so its transcript sti
 
 ## Q38 (brief 001, for Qun): Log in the local `claude` CLI and run the skill eval
 The live A/B eval didn't run, because the local `claude` CLI says "OAuth session expired and could not be refreshed". Please run `claude /login`. Then either run the eval yourself or tell me to:
-`python tools/skill_eval.py --task G001 --setups A,B --max-turns 30 --java-home C:/Users/QunWang/.jdks/corretto-21.0.12`
+`python tools/skill_eval.py --task G001 --setups A,B --max-turns 30 --java-home <jdk-21-home>`
 **Meanwhile:** the eval harness works up to the agent step: it builds the workspace, loads the skills, runs `mvn verify` and the acceptance test. No real results are committed.
 
 ## Q39 (brief 001, for Cowork): architect and blast-radius are manual-only
