@@ -17,8 +17,9 @@ client. Band amounts are exact and can carry more than two decimals (`0.0075`).
 1. Every money value (rate, band amount, unrounded total, rounded total) is a JSON **string** in plain
    decimal notation: no exponent, a `.` separator, a leading `-` for credits, for example `"4.89"`,
    `"0.0075"`, `"-1.20"`.
-2. The rounded total always has exactly 2 decimals. Rates and exact amounts keep their natural scale
-   (`"0.30"` as written in the tariff file).
+2. The rounded total always has exactly 2 decimals. Exact amounts have at least 2 decimals and no
+   further trailing zeros (`"3.00"`, `"0.0225"`), so they do not depend on how a reading was
+   written. Rates appear as written in the tariff file.
 3. Each response that carries money has one `"currency": "EUR"` field. Other currencies are out of
    scope, but the field means adding one later is not a wire break.
 4. Energy (`kwh`) stays a JSON number, consistent with the existing readings and consumption endpoints.

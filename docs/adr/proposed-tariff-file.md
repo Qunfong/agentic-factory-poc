@@ -14,8 +14,8 @@ Tariffs that change mid-month are explicitly out of scope for now.
 
 ## Decision
 
-1. The tariffs are a YAML file in `app/src/main/resources`, shipped with the application and changed by
-   a reviewed PR.
+1. The tariffs are `app/src/main/resources/tariffs.yaml`, shipped with the application and changed by
+   a reviewed PR. The first version has `effectiveFrom: 2026-01`.
 2. The file is a list of **versions**. Each has an `effectiveFrom` month (`YYYY-MM`) and, per meter
    type, a day and a night rate per kWh. A version applies from its month until the next version's month.
    A tariff never starts in the middle of a month.
@@ -29,7 +29,7 @@ Tariffs that change mid-month are explicitly out of scope for now.
 6. A meter type without rates in the applicable version has no tariff. A request for it is refused
    (422 `/problems/no-tariff`) rather than priced at zero.
 7. The tariff file path gets a red rule in `factory/risk-map.yaml` (domain owner), the same tier as
-   the billing code that applies it.
+   the billing code that applies it. The maintainer adds it before the tariff feature is built.
 
 ## Alternatives
 
@@ -47,7 +47,7 @@ Tariffs that change mid-month are explicitly out of scope for now.
 - A rate change is a small PR to one file, reviewed as red tier, followed by a release. Twice a year,
   that is cheap.
 - Git history plus `tariffVersion` in each response reproduce the **tariff** side of any past amount.
-  The **reading** side is not covered (see D122 open question 3).
+  The **reading** side is not covered (see D122 decision E).
 - The non-Java team edits YAML through a PR. The startup validation is their safety net, so its error
   messages must be readable.
 

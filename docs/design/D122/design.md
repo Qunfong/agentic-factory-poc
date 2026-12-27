@@ -14,31 +14,38 @@ Energy Billing team, version 0.3 (draft). This document cites it by section numb
   F115). A reading is `{meterId, takenAt (Instant), kwh (BigDecimal >= 0)}`. Today `kwh` already
   means "energy consumed", not a cumulative register value: `GET /meters/{id}/consumption` sums it.
   Readings are lost on restart and `DELETE /readings?meterId=` removes them for good.
+- **Input limits and store cap (F142).** `kwh` has at most 12 integer digits and 30 decimal places,
+  `takenAt` lies in `0000-01-01T00:00:00Z`..`9999-12-31T23:59:59Z`, ids have at most 64 characters,
+  and the store holds at most 10000 readings by default. One meter cannot hold two readings with
+  the same `takenAt`. A month total therefore stays small enough for exact `BigDecimal`, and a
+  computed amount can carry up to 32 decimals.
 - **Time zone.** The only date-based endpoint so far, `GET /meters/{id}/consumption` (F115), buckets
   by **UTC** date. §3 asks for **Dutch local time** (Europe/Amsterdam, including summer time).
 - **Money.** The service has no money, tariff or `billing` code yet. `factory/risk-map.yaml` already
   makes `app/src/main/java/**/billing/**` **red tier** (domain owner). Under ADR-0005 and ADR-0003,
   that means two review families plus a human.
 - **Test slices constrain where code may go.** About ten web tests slice `@WebMvcTest(ReadingController.class)`
-  and import only `MeterService`. A new constructor dependency on `ReadingController` stops them
-  from starting, and editing them is a protected change (AGENTS.md "Ask first"; D68 is the same
-  failure class). The F115 ADR lists "a second endpoint under `/meters/{id}/...` needs reading data"
-  as a **re-evaluation trigger**. This idea is exactly that trigger.
+  and import only `MeterService`. A new constructor dependency on `ReadingController`, or a new bean
+  it needs, stops them from starting, and editing them is a protected change (AGENTS.md "Ask first";
+  D68 is the same failure class). The tester role cannot make that edit: its `write_file` refuses
+  to overwrite an existing file. The F115 ADR lists "a second endpoint under `/meters/{id}/...`
+  needs reading data" as a **re-evaluation trigger**. This idea is exactly that trigger.
 - **No access control.** No endpoint has authentication or authorisation today.
 
 ## Reading the requirement critically
 
-Some points in the document have to be settled before acceptance criteria can be written:
+Some points in the document had to be settled before acceptance criteria could be written. The
+choices are listed under "Decisions taken".
 
 1. **The worked example contradicts the tariff rule.** §3 says night runs 23:00-07:00, but §5 prices
    *Monday 2 March 2026, 22:30* as **night** (4 kWh × € 0.21 = € 0.84). Under §3, 22:30 on a weekday
    is **day**: 4 × € 0.30 = € 1.20, so the total would be **€ 5.25, not € 4.89**. Either the night
    window starts earlier (22:00 is common in Dutch double tariffs), or the example's time is a typo
-   (23:30?). This cannot be guessed. (The dates themselves check out: 2 March 2026 is a Monday and
+   (23:30?). Decision A takes the written rule. (The dates themselves check out: 2 March 2026 is a Monday and
    7 March a Saturday.)
 2. **"Half a cent rounded up" is ambiguous for solar.** For a negative amount, "up" can mean toward
    zero (−0.805 → −0.80) or away from zero, the usual commercial reading (−0.805 → −0.81). That is
-   one cent in the customer's favour or against it, so Billing decides.
+   one cent in the customer's favour or against it (decision B).
 3. **Band boundaries.** "23:00 to 07:00" does not say which band a reading at exactly 23:00:00 or
    07:00:00 falls in. The natural reading is night = `[23:00, 07:00)`, but it is a billing rule, not a
    technical one.
@@ -96,8 +103,8 @@ Calculation alternatives:
 **Recommendation: 2a**, with these fixed choices: Europe/Amsterdam for band and month, band by
 `takenAt`, `kwh` stays positive for solar while the **amount** is negated (§4 "a solar meter gives a
 negative amount"; the energy figure is what the meter measured), and an empty month gives `0` kWh
-and `"0.00"`. The rounding mode is `HALF_UP` for positive totals. For negative totals the mode
-waits on open question 2. The pure calculation lives in a `com.example.meter.billing` package, so the
+and `"0.00"`. The rounding mode is `HALF_UP`, which rounds a half cent away from zero for
+charges and credits alike. The pure calculation lives in a `com.example.meter.billing` package, so the
 existing red-tier rule covers it without a new rule. Proposed:
 [proposed-monthly-cost-calculation](../../adr/proposed-monthly-cost-calculation.md).
 
@@ -125,8 +132,7 @@ Illustrative shape, for the reader rather than as a contract (the feature spec f
              {"band": "night", "kwh": 5,  "rate": "0.21", "amount": "1.05"} ] }
 ```
 
-**Recommendation: 3c.** Ship 3a. Add per-reading lines only if open question 5 says employees need
-them in the response itself.
+**Recommendation: 3c.** Ship 3a. Per-reading lines wait until employees ask for them (decision D).
 
 ### Decision 4: where the endpoint lives (code structure, not a Billing question)
 
@@ -139,27 +145,28 @@ them in the response itself.
 - **4b. Load tariffs statically inside `ReadingController`** (no new constructor parameter). This
   avoids the test edits, but it bends production code around test slices (the D68 alternative D
   anti-pattern) and makes tariffs hard to substitute in tests.
-- **4c. First move the readings into a `ReadingStore` service** (no behaviour change), then add a
-  `CostController` in the billing package that depends on `ReadingStore`, `MeterService` and the
-  tariffs. This is what the F115 ADR's re-evaluation trigger asks for. It costs the same protected
-  test edits as 4a, once and as a separate change, and every later reading-based endpoint then
-  avoids them.
-- **4d. A `CostController` that injects `ReadingController`.** Already rejected in the F115 ADR
+- **4c. First move the readings into a `ReadingStore` service**, then add a `CostController` in the
+  billing package. This is what the F115 ADR's re-evaluation trigger asks for, but it needs edits in
+  about ten protected test files that no factory role can make.
+- **4d. A `CostController` that injects `ReadingController`.** Rejected in the F115 ADR
   (controller depending on controller).
+- **4e. A read-only `ReadingSource` interface in `com.example.meter`, implemented by
+  `ReadingController`; a `CostController` in the billing package depends on that interface, on
+  `MeterService` and on the tariffs.** The web slices of `ReadingController` load no other
+  controller, so no existing test changes.
 
-**Recommendation: 4c**, as its own first feature, with the protected test edits declared at the
-plan gate (via D68's proposed declared-test mechanism if it is accepted by then, otherwise as an
-explicit protected-change request). If the maintainer does not want to pay that now, 4a is the
-honest fallback, not 4b (open question 6).
+**Recommendation: 4e.** Billing code lands in the red-tier package from the start and no protected
+test changes. The price is that a controller bean still supplies the data, only behind an
+interface. That interface is the seam where a `ReadingStore` can replace it later.
 
 ### Decision 5: audit reproducibility and access (§8): not decided here
 
-Both are Billing or governance decisions. The design only keeps the options open:
+The design takes the smallest default (decisions E and F):
 - every response names its `tariffVersion`, and tariff versions are never edited, so the tariff side
   of an old amount can always be reproduced;
-- the readings side needs either persistence (contradicts §7 "no database yet"), an append-only
-  record of issued amounts (new durable storage on a single instance), or the *caller* archiving the
-  response it gave the customer. See open questions 3 and 4.
+- the service stores no issued amounts. The system that gives a customer an amount keeps the
+  response it got. Reproducing it from the service alone needs persistence, which §7 rules out;
+- the cost endpoint has the same exposure as the readings (data class internal, no authentication).
 
 ## Tradeoffs summary
 
@@ -169,23 +176,20 @@ Both are Billing or governance decisions. The design only keeps the options open
 | No floats, round once (§4) | 2a exact `BigDecimal`, round total only | None significant |
 | Explainable (§2) | 3a bands now, 3c per-reading later | §5-style per-reading table not in v1 |
 | Money safe for clients | Decimal strings + currency | Unlike `kwh`, which stays a JSON number |
-| Code structure | 4c `ReadingStore` first | One protected test-change round |
-| Audit a year later (§8) | Tariff half now; readings half open | Not fully met without persistence |
+| Code structure | 4e `ReadingSource` interface | A controller still holds the data |
+| Audit a year later (§8) | Tariff version in the response; caller archives | Not fully met without persistence |
 
 ## What this means for existing ADRs
 
 - **proposed-consumption-endpoint-in-reading-controller (F115):** its re-evaluation trigger fires.
-  Recommendation 4c supersedes decision 1 ("readings stay in `ReadingController`"), and
-  `/meters/{id}/consumption` moves with the readings.
-- **proposed-meter-service-storage (F7, not implemented):** 4c chooses that ADR's alternative 2 (a
-  separate reading store) over putting readings in `MeterService`. That keeps `ReadingControllerTest`'s
-  mocked `MeterService` from emptying the store. The F7 proposal should be withdrawn or revised.
+  The readings stay in `ReadingController`; 4e adds a read-only interface on it.
+- **proposed-meter-service-storage (F7, not implemented):** unchanged. Moving the readings later
+  means moving the `ReadingSource` implementation.
 - **ADR-0005 / `factory/risk-map.yaml`:** billing code is red already. The tariff file needs its own
   red rule (`app/src/main/resources/tariffs*.yaml`, domain owner). That is a human change under `factory/**`.
 - **ADR-0019 (auto-merge):** red-tier billing work items get two families and a human (ADR-0003), so
   they do not merge themselves on `required` alone. That is intended for money.
-- **D68 / proposed-tester-updates-declared-tests:** feature 1 below is a direct use case for
-  declaring existing tests a work item may update.
+- **ADR-0022 (scenario gate):** every AC below is checked over HTTP, except where it says so.
 - **proposed-problem-\*:** the new 422 `/problems/no-tariff` follows the existing problem-detail
   shape.
 - New proposals: [proposed-tariff-file](../../adr/proposed-tariff-file.md),
@@ -194,60 +198,38 @@ Both are Billing or governance decisions. The design only keeps the options open
 
 ## Proposed features
 
-Order: 1 → 2 → 3, then 4 and 5 in any order. Features 3 and 4 should go out in the same release so
-that no meter type gets an undefined answer. Feature 5 waits for open question 2 only for its
-rounding tie. The 22:30 boundary case from §5 is deliberately absent until open question 1 is
-answered. The answer then becomes an extra AC on feature 3.
+Order: 1, then 2, then 3, each merged before the next starts. Before feature 1 is built, the
+maintainer adds a red rule for `app/src/main/resources/tariffs.yaml` to `factory/risk-map.yaml`.
 
-- Readings move from ReadingController into a ReadingStore service with no behaviour change
-  AC-1: Every existing endpoint (POST/GET/DELETE /readings, /readings/count, /readings/latest, /readings/export, GET /meters/{id}/consumption) returns the same status, headers and body as before for the same requests.
-  AC-2: A reading posted through POST /readings is returned by GET /meters/{id}/consumption and GET /readings in the same application context, with ReadingController holding no reading collection field of its own.
-  AC-3: Existing tests change only in their Spring context setup (an added import of the store); no assertion is removed or altered.
-- Tariff table from a versioned file, readable over HTTP
-  AC-1: GET /tariffs returns 200 with every tariff version from the shipped file, each with effectiveFrom as YYYY-MM and, per meter type, day and night rates as JSON strings, including electricity "0.30"/"0.21", ev_charger "0.34"/"0.24" and solar "0.08"/"0.08".
-  AC-2: The application fails to start, naming the offending entry, when the tariff file has a rate that is not a non-negative decimal written as a string, an effectiveFrom that is not YYYY-MM, two versions with the same effectiveFrom, or a meter type that does not exist.
-  AC-3: Adding a new version with a later effectiveFrom leaves the rates returned for earlier versions unchanged.
-- Monthly cost per electricity or ev_charger meter, with a day/night breakdown
-  AC-1: For an electricity meter with readings of 10 kWh at Monday 2026-03-02 12:00 Europe/Amsterdam and 5 kWh at Saturday 2026-03-07 12:00 Europe/Amsterdam, GET /meters/{id}/cost?month=2026-03 returns 200 with kwh 15, currency "EUR", amount "4.05", a day band of 10 kWh at rate "0.30" with amount "3.00" and a night band of 5 kWh at rate "0.21" with amount "1.05", and the tariffVersion it used.
-  AC-2: Month and band use Europe/Amsterdam: a reading at 2026-03-31T22:30:00Z counts in month 2026-04 and not in 2026-03, and readings at 05:30 local time on a weekday are night both in January (UTC+1) and in July (UTC+2).
-  AC-3: The amount is rounded once, on the exact month total, to 2 decimals with half up: an electricity meter with three weekday day readings of 0.025 kWh returns day band amount "0.0225" and amount "0.02" (not "0.03"), and an electricity meter with one weekday day reading of 0.15 kWh returns amount "0.05" (not "0.04").
-  AC-4: A registered meter with no readings in the month returns kwh 0 and amount "0.00"; an unregistered meter returns 404 /problems/meter-not-found; a missing month or one that is not strict YYYY-MM returns 400 /problems/validation-failed naming month.
-- Meters and months without a tariff are refused
-  AC-1: GET /meters/{id}/cost for a gas, battery or transformer meter returns 422 with type /problems/no-tariff and a detail naming the meter type; no amount is returned.
-  AC-2: GET /meters/{id}/cost for a month before the earliest tariff version's effectiveFrom returns 422 /problems/no-tariff with a detail naming the month.
-- Solar meters give a credit (negative amount)
-  AC-1: For a solar meter with 10 kWh on a weekday at 12:00 local and 5 kWh on a Sunday at 12:00 local in one month, GET /meters/{id}/cost returns kwh 15 (positive), both bands at rate "0.08", and amount "-1.20".
-  AC-2: Every nonzero solar amount and band amount is negative, and a solar meter with no readings in the month returns amount "0.00" (not "-0.00").
+- GET /tariffs returns the day and night rates from a versioned tariff file
+  AC-1: GET /tariffs returns 200 with {"currency": "EUR", "versions": [{"effectiveFrom": "2026-01", "rates": {"electricity": {"day": "0.30", "night": "0.21"}, "ev_charger": {"day": "0.34", "night": "0.24"}, "solar": {"day": "0.08", "night": "0.08"}}}]}, every rate a JSON string.
+  AC-2: Not testable over HTTP, list under no_scenario: the application fails to start, naming the entry, when app/src/main/resources/tariffs.yaml has a rate that is not a non-negative decimal written as a string, an effectiveFrom that is not YYYY-MM, a duplicate effectiveFrom or an unknown meter type.
+- GET /meters/{id}/cost?month=YYYY-MM returns the monthly cost of an electricity or ev_charger meter
+  AC-1: For an electricity meter with 10 kWh at 2026-03-02T11:00:00Z and 5 kWh at 2026-03-07T11:00:00Z, month=2026-03 returns 200 with {"meterId", "month": "2026-03", "tariffVersion": "2026-01", "currency": "EUR", "kwh": 15, "unroundedAmount": "4.05", "amount": "4.05", "bands": [{"band": "day", "kwh": 10, "rate": "0.30", "amount": "3.00"}, {"band": "night", "kwh": 5, "rate": "0.21", "amount": "1.05"}]}; both bands are always present, money is a JSON string with at least 2 decimals and no further trailing zeros, kwh is a JSON number.
+  AC-2: Month and band follow Europe/Amsterdam, night being 23:00 (inclusive) to 07:00 (exclusive) and all of Saturday and Sunday: on a weekday 2026-03-02T21:30:00Z (22:30) is day and 2026-03-02T22:00:00Z (23:00) is night; 2026-01-05T04:30:00Z and 2026-07-06T03:30:00Z (05:30) are night; 2026-03-02T06:00:00Z (07:00) is day; 2026-03-31T22:30:00Z counts in month 2026-04.
+  AC-3: Only the month total is rounded, half up to 2 decimals: three weekday day readings of 0.025 kWh give a day band amount "0.0225" and amount "0.02", and one of 0.15 kWh gives unroundedAmount "0.045" and amount "0.05".
+  AC-4: A month without readings gives kwh 0 and amount "0.00"; an unregistered meter gives 404 /problems/meter-not-found; a missing month or one not strictly YYYY-MM gives 400 /problems/validation-failed naming month; a gas, battery or transformer meter, or a month before 2026-01, gives 422 /problems/no-tariff with a detail naming the meter type or the month. A solar meter also gives 422 until the solar feature ships, so no scenario asserts on solar here.
+- Solar meters give a credit from GET /meters/{id}/cost
+  AC-1: For a solar meter with 10 kWh at 2026-03-02T11:00:00Z and 5 kWh at 2026-03-08T11:00:00Z, month=2026-03 returns kwh 15, amount "-1.20" and both bands at rate "0.08" with amounts "-0.80" (day) and "-0.40" (night).
+  AC-2: A half cent of credit rounds away from zero: one weekday day reading of 0.0625 kWh gives unroundedAmount "-0.005" and amount "-0.01".
+  AC-3: A solar meter with no readings in the month gives amount "0.00", never "-0.00".
 
-## Open questions
+## Decisions taken
 
-These need a person, mostly Billing, to decide. They must also be posted on this idea's PR.
+Taken on the maintainer's instruction to pick a default for every open choice. Merging this design
+accepts them. The Energy Billing team has not confirmed A, B, C, D, E and G; ask them before real
+amounts are given to customers.
 
-1. **Worked example vs. night window (blocks one AC of feature 3).** §5 prices Monday 22:30 as night,
-   but §3 says night starts at 23:00. Which is right: night from 22:00 (example total € 4.89), or
-   night from 23:00 with the example corrected (total € 5.25)? Also: is a reading at exactly 23:00:00
-   night and one at exactly 07:00:00 day (`[23:00, 07:00)`)?
-2. **Rounding a negative half cent (blocks the tie AC of feature 5).** Should a solar credit of
-   −€ 0.805 become −€ 0.81 (half away from zero) or −€ 0.80 (half toward +∞)?
-3. **Audit reproduction (§8).** What exactly must be reproducible a year later: the amount from the
-   same inputs (met by the versioned tariff file plus `tariffVersion` in the response, *if* someone
-   keeps the readings), or the amount from the service alone (needs persisted readings, which §7
-   rules out "for now")? Who keeps the issued answer: the caller's system, or this service in new
-   durable storage? Until this is answered, readings can still be deleted with
-   `DELETE /readings?meterId=`, which makes any service-side reproduction impossible.
-4. **Who may see amounts (§8).** The service has no authentication. Can the cost endpoint go to
-   production with the same exposure as readings (data class internal), or must it stay off (for
-   example behind a configuration switch) until access is decided? This also decides whether a
-   `security/` (red-tier) feature comes before feature 3 in production.
-5. **Breakdown granularity (§2 vs §5).** Is a day/night band breakdown enough for an employee to
-   explain the amount, or do they need one line per reading in the response itself, as in §5?
-   (Per-reading data is already available from `GET /readings?meterId=&from=&to=`.)
-6. **Pay the protected test change now (4c) or later (4a)?** 4c means about ten existing test files
-   get an added import, in a separate PR, so the cost endpoint can sit in its own red-tier controller.
-   4a avoids the refactor but puts billing logic into `ReadingController` and needs the same test
-   edits anyway. This is a maintainer decision about test-change risk.
-7. **Unpriced meter types.** Is 422 `/problems/no-tariff` the final answer for `gas`, `battery` and
-   `transformer`, or does Billing intend to price `battery` (kWh) or `gas` (m3, a different unit)
-   soon? If gas is coming, the tariff file needs a per-unit rate, not a per-kWh rate.
-8. **First tariff version.** From which month do the §3 rates apply (the first `effectiveFrom`)? Months
-   before it are refused (feature 4).
+| # | Choice | Decision | Why | Rejected |
+| - | ------ | -------- | --- | -------- |
+| A | Night window | 23:00 to 07:00 as §3 says, night = [23:00, 07:00). The 22:30 line in §5 is wrong; with it priced as day the example totals EUR 5.25, not 4.89 | The written tariff rule outranks one example line, and 22:30 is not guessed into the night | Night from 22:00 |
+| B | Negative half cent | Away from zero (-0.805 to -0.81) | Usual commercial rounding, symmetric with charges | Toward plus infinity |
+| C | First tariff version | `effectiveFrom` 2026-01; earlier months give 422 | Covers the worked example | Guessing rates for older months |
+| D | Breakdown | Day and night bands only | `GET /readings?meterId=&from=&to=` already lists the readings | A line per reading |
+| E | Audit a year later | `tariffVersion` in the response; the caller keeps the response | §7 rules out a database | Storing issued amounts |
+| F | Who may see amounts | Same as readings: no authentication. The public demo shows the endpoint too | Data class internal, demo data only, no access control exists yet | A switch that keeps it off; a security feature first |
+| G | Meter types without a tariff | 422 `/problems/no-tariff` | Never a price of zero | Pricing gas or battery now |
+| H | Code structure and existing tests | 4e. Nobody changes an existing test | No factory role can, and no protected change is needed | 4a, 4b, 4c, 4d |
+
+If a work item turns out to need an edit to an existing test after all, the factory stops: the
+maintainer makes that edit in their own PR.
