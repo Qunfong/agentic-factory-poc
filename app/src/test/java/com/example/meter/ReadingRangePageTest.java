@@ -203,19 +203,19 @@ class ReadingRangePageTest {
         String ts = "2036-01-01T01:00:00Z";
         String t2 = "2036-01-01T02:00:00Z";
         // Insert with same timestamp in a specific order
-        postReading(meterId, t0, "1.0");          // earliest
-        postReading(meterId, ts, "2.0");          // A
-        postReading(meterId, ts, "3.0");          // B
-        postReading(meterId, ts, "4.0");          // C
-        postReading(meterId, t2, "5.0");          // latest
+        postReading(meterId + "-t0", t0, "1.0");  // earliest
+        postReading(meterId + "-a", ts, "2.0");   // A
+        postReading(meterId + "-b", ts, "3.0");   // B
+        postReading(meterId + "-c", ts, "4.0");   // C
+        postReading(meterId + "-t2", t2, "5.0");  // latest
 
         // Page size 2: page0 -> t0, A; page1 -> B, C
-        mvc.perform(get("/readings").param("meterId", meterId).param("size", "2"))
+        mvc.perform(get("/readings").param("from", t0).param("to", t2).param("size", "2"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$[0].takenAt").value(t0))
             .andExpect(jsonPath("$[1].kwh").value(2.0)); // A
 
-        mvc.perform(get("/readings").param("meterId", meterId).param("size", "2").param("page", "1"))
+        mvc.perform(get("/readings").param("from", t0).param("to", t2).param("size", "2").param("page", "1"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$[0].kwh").value(3.0)) // B
             .andExpect(jsonPath("$[1].kwh").value(4.0)); // C
