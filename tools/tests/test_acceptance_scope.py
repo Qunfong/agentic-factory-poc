@@ -94,11 +94,15 @@ class GateTest(unittest.TestCase):
 
     def test_exempted_ac_leaves_the_gate_but_stays_in_scope(self):
         out = run("wi-11", base=self.exempting("AC-F1-2"))[1].splitlines()
-        self.assertEqual(out[1:], ["scope=AC-F1-1 AC-F1-2 AC-F1-3", "gate=AC-F1-1"])
+        self.assertEqual(out[1:], ["scope=AC-F1-1 waived:AC-F1-2 AC-F1-3", "gate=AC-F1-1"])
 
     def test_exemption_in_the_prs_own_specs_is_ignored(self):
         out = run("wi-11", head=self.exempting("AC-F1-1", "AC-F1-2"))[1].splitlines()
-        self.assertEqual(out[2], "gate=AC-F1-1 AC-F1-2")
+        self.assertEqual(out[1:], ["scope=AC-F1-1 AC-F1-2 AC-F1-3", "gate=AC-F1-1 AC-F1-2"])
+
+    def test_waiver_of_a_merged_work_item_is_marked_for_every_kind_of_pr(self):
+        base = {"F1": (F1[:1] + [dict(F1[1], no_scenario=["AC-F1-3"])] + F1[2:], SPEC_F1)}
+        self.assertEqual(run("brief-007", base=base)[1].splitlines(), ["kind=other", "scope=waived:AC-F1-3"])
 
     def test_only_work_item_prs_have_a_gate(self):
         self.assertNotIn("gate=", run("brief-007")[1])
