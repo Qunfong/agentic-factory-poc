@@ -58,6 +58,17 @@ Every merge that used the admin bypass and every self-approved production deploy
 | 2026-12-26 | [run 51957308815](https://github.com/Qunfong/agentic-factory-poc/actions/runs/51957308815) production, self-approved | release of #92; Qun is the only reviewer; deploy step is an `echo` |
 | 2026-12-26 | [#94](https://github.com/Qunfong/agentic-factory-poc/pull/94) `--admin` squash (`5df0d76`) | E2, red tier: ADR-0022 scenario gate; finding #2 accepted as false positive; reviewers deepseek and openai, grok timed out |
 | 2026-12-26 | [#95](https://github.com/Qunfong/agentic-factory-poc/pull/95) `--admin` squash (`f401b5f`) | E2, red tier: ADR-0023 reviewer swap; #1 false positive, #2 intended, #3 Preview accepted; reviewers openai and deepseek, grok timed out |
+| 2026-12-26 | [PR #96](https://github.com/Qunfong/agentic-factory-poc/pull/96) admin merge via `tools/solo_merge.py` | review follow-up of #95; reasons in the record on the PR |
+| 2026-12-26 | [PR #97](https://github.com/Qunfong/agentic-factory-poc/pull/97) admin merge via `tools/solo_merge.py` | reviewer benchmark; reasons in the record on the PR |
+| 2026-12-26 | [PR #98](https://github.com/Qunfong/agentic-factory-poc/pull/98) admin merge via `tools/solo_merge.py` | tester on the Responses API; reasons in the record on the PR |
+| 2026-12-26 | [PR #99](https://github.com/Qunfong/agentic-factory-poc/pull/99) admin merge via `tools/solo_merge.py` | openai family to gpt-6.2-sol; reasons in the record on the PR |
+| 2026-12-26 | [PR #104](https://github.com/Qunfong/agentic-factory-poc/pull/104) admin merge via `tools/solo_merge.py` | scenario writer, ADR-0024; reasons in the record on the PR |
+| 2026-12-26 | [PR #105](https://github.com/Qunfong/agentic-factory-poc/pull/105) admin merge via `tools/solo_merge.py` | parallel test runner; reasons in the record on the PR |
+| 2026-12-27 | [PR #106](https://github.com/Qunfong/agentic-factory-poc/pull/106) admin merge via `tools/solo_merge.py` | actions off Node 20; reasons in the record on the PR |
+| 2026-12-27 | [PR #108](https://github.com/Qunfong/agentic-factory-poc/pull/108) admin merge via `tools/solo_merge.py` | F107 spec; reasons in the record on the PR |
+| 2026-12-27 | [PR #112](https://github.com/Qunfong/agentic-factory-poc/pull/112) admin merge via `tools/solo_merge.py` | rerun race fix; reasons in the record on the PR |
+| 2026-12-26 | [run 52023031496](https://github.com/Qunfong/agentic-factory-poc/actions/runs/52023031496) production, self-approved | release of #103 (F100); Qun is the only reviewer |
+| 2026-12-27 | [run 52034107068](https://github.com/Qunfong/agentic-factory-poc/actions/runs/52034107068) production, self-approved | release of #110 (F107); Qun is the only reviewer |
 
 ## Setup log (2026-11-11)
 - **factory-bot App.** Created through the manifest flow.
@@ -698,3 +709,26 @@ open the PR. Without the patch `static` is red, because grok's 480 s breaks the 
 - #3 (Preview not recorded): fixed, ADR-0023 now says it.
 - #5 (wrapped connect timeout reported as unusable): fixed with a test in `tools/bench_reviewer.py`.
 - A first `static` failure was the live Semgrep ruleset digest; the rerun passed. Vendoring the ruleset would stop this.
+
+## State on 2026-12-27 (Claude Code, interactive session)
+
+Done:
+- F100 (#103) and F107 (#110) went issue -> spec -> work item -> build -> verify -> review -> production. Both passed a hidden scenario for every criterion (ADR-0022 gate seen working).
+- Scenarios are drafted with `tools/write_scenarios.py` (ADR-0024, still Proposed): draft, read, then run with `--app-url`.
+- Tester and the openai reviewer run on `gpt-6.2-sol` through the Responses API.
+- `tools/run_tests.py` runs the test files in parallel; in CI `static` went from 120 s to 77 s.
+- GitHub actions are off Node 20; checkout, artifacts, setup-java and docker login have all run on `master`.
+- Fix round and review read the verify attempt that fired them (#112). Not yet exercised by a real rerun.
+- Old branches cleaned up; "Automatically delete head branches" is on.
+
+Learned:
+- F107 AC-3 asked for a start state the API cannot reach (readings under an unregistered meter). The scenario failed until its setup line was removed. Check that the start state of a criterion is reachable before approving it. The text of issue #107 still has the old clause.
+- AI reviewers twice reported as fact something that was one API call away from being disproved (action tags, jobs of a partial rerun). Measure before accepting a finding.
+
+Open:
+- Issues #11 and #12 (F7) look outdated; #68 (repair red build-test) is not built.
+- `acceptance` is red on every PR because 25 older criteria have no scenario; only a `wi-*` PR's own criteria gate.
+- Accepted gaps: the scenario writer follows a symlink planted in the clone and can leave a partial file when a write fails (#104); the test runner does not follow symlinked test folders (#105).
+- The acceptance run is serial; parallel needs one app per worker.
+- `collab-design-hub` holds brief 030, not on `master`.
+- The old `gpt-5` Azure deployment can be deleted.
