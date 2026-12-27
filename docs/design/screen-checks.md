@@ -63,7 +63,7 @@ Runs after verify, like `50-review`: trusted checkout, model secret in `factory-
 
 ## 4. Later: pixel diff
 
-- Baseline: a PNG a person copied to `docs/design/approved/<page>-<state>.png` in a PR. No agent path includes it.
+- Baseline: a PNG a person copied to `docs/design/approved/<page>-<state>.png` in a PR. Today only the work item's `paths` keep an agent out of it (ADR-0020), so the path guard needs a rule that refuses this folder.
 - Compare only PNGs made by the same pinned image. An image bump means new baselines in the same PR.
 - No screenshot assertion is documented for Playwright Java, so this is a small compare of our own that writes a diff picture.
 
