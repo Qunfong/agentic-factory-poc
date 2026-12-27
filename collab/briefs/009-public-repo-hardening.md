@@ -17,7 +17,7 @@ Qun flips visibility only after this brief is merged and the full-history gitlea
   - `45 fix round` and `50 review` through `workflow_run`
   - `25 dispatch` on its cron schedule
 - None of these runs did harm. `45 fix round` exited with "not an agent branch".
-- Every commit so far is authored as `QunWang <qunfong@live.nl>`. That email becomes public with the history (open point 1).
+- Every commit so far is authored as `<author> <<private-email>>`. That email becomes public with the history (open point 1).
 
 ## What to build
 1. **Fork PRs.**
@@ -50,7 +50,7 @@ Qun flips visibility only after this brief is merged and the full-history gitlea
 
 ## Open points
 0. **Decided (ANSWERS Q7+Q9).** There will be no history rewrite. After 004–007 and 009 merge into `master`, this repo is archived and a fresh private repo is created from a single snapshot commit authored with Qun's noreply email. The pre-publish scan runs there before Qun flips visibility. Points 1 and 3 below are therefore settled by the snapshot.
-1. The commit email `qunfong@live.nl` is in all history. Keep it, or rewrite the author to the GitHub noreply address before the flip? A rewrite changes every SHA and needs force-pushes to `master`, `phase-0` and `collab-setup`. That's Qun's call (QUESTIONS Q7).
+1. The commit email `<private-email>` is in all history. Keep it, or rewrite the author to the GitHub noreply address before the flip? A rewrite changes every SHA and needs force-pushes to `master`, `phase-0` and `collab-setup`. That's Qun's call (QUESTIONS Q7).
 2. Gitleaks runs from the Docker image `zricethezav/gitleaks:v8.24.0@sha256:2bcceac45179b3a91bff11a824d0fb952585b429e54fc928728b1d4d5c3e5176` (Qun's choice, Q8). In CI, pin the same version.
 3. **First scan (2026-11-11), 15 commits across all refs.**
    - Gitleaks found no leaks.
