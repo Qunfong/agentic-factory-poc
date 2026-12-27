@@ -2,112 +2,100 @@
 
 Decision: [proposed-screen-checks.md](../adr/proposed-screen-checks.md). Build after the five measured runs.
 
-## Flow
+Scope: only work items marked as UI/UX. API work runs exactly as today.
 
-```mermaid
-flowchart LR
-    B[build-test: jar] --> A[acceptance: hidden HTTP and browser scenarios]
-    B --> S[screens: public fixtures, PNGs]
-    A --> R[required]
-    S --> R
-    R --> V[advise after verify: model compares PNG and mockup, comments]
-    V --> H[person looks, merges]
-```
+## The mark
 
-## 1. Gate: browser scenarios in `acceptance`
+A work item carries `"ui": true` in `docs/specs/F<n>/work-items.json`.
 
-One job and one AC namespace, so `acceptance_scope.py` and the verdict logic of `acceptance_run.py` stay as they are. What changes is where things run.
+- The spec writer proposes it; a person approves it at the plan gate, like `no_scenario`.
+- `acceptance_scope.py` reads it from the **base commit** and outputs `ui=true|false`. A build PR that sets or removes it in its own tree changes nothing for itself.
+- Not an issue label: a label can change after approval and is not part of the reviewed diff.
+- A spec PR is red when an item without the mark has a `paths` entry that can match `app/src/main/resources/static/**`. The builder stays within its item's `paths` (ADR-0020), so an unmarked item cannot build a screen there. A page produced by Java code escapes this; the plan gate has to catch it.
+
+| Work item | Runs |
+| --- | --- |
+| not marked | today's `acceptance` job, unchanged; no browser, no screenshot, auto-merge as now |
+| marked | `acceptance-ui` instead, plus `screens`, `advise`, no auto-merge |
+
+Scope for an unmarked PR, and for a PR that is not a work item, leaves out the ACs of marked items: their scenarios need a browser. The price: an API change that breaks a page is only seen at the next UI item.
+
+## 1. Gate: `acceptance-ui`
+
+Same scope, verdicts and `AC-…: pass|FAIL` output as `acceptance`; `required` takes the gate of whichever of the two ran. HTTP and browser scenarios both run here.
 
 | Container | Image | Mounted | Not in it |
 | --- | --- | --- | --- |
 | `app` | JRE, by digest | the jar, read-only | scenarios, tokens |
 | `checks` | Playwright Java, by digest | scenarios, a filled Maven repository, a private log directory | tokens, model keys |
 
-- Both join one `docker network create --internal` network. This replaces the `iptables` rule for `nobody`. Keep a negative egress probe, from both containers.
-- The job itself still holds `ACCEPTANCE_REPO_TOKEN` for the checkout. No container gets it.
-- Maven needs a filled repository before the network is cut: a warm-up step with network, then `mvn -o` in `checks`. The warm-up must include the surefire JUnit provider, which Maven resolves late.
+- Both join one `docker network create --internal` network. Keep a negative egress probe from both.
+- The job holds `ACCEPTANCE_REPO_TOKEN` for the checkout. No container gets it.
+- Maven fills its repository in a warm-up step with network, then runs with `-o` in `checks`.
 - `checks` runs as `pwuser` with `--init`, `--ipc=host` and the Playwright seccomp profile, committed under a red path.
-- HTTP scenarios take the base URL from `app.url` as today; it becomes `http://app:8080`. `write_scenarios.py` allows only `localhost:8080` literals, which is fine as long as scenarios read the property.
+- The base URL reaches the scenarios through `app.url`, here `http://app:8080`.
 
-What a browser scenario asserts:
+A browser scenario checks:
 
 | Check | How |
 | --- | --- |
-| Texts and columns | roles and visible text: column headers in order, one row per seeded meter, cell values |
+| Texts and columns | column headers in order, one row per seeded meter, cell values |
 | Filled state | seed through `POST /meters` and `POST /readings` with random ids |
-| Empty state | answer `GET /meters` with `[]` in the browser (request interception), so the shared app needs no reset |
-| Error state | abort or answer 500 on the API calls in the browser, then check the message; release and press Refresh |
-| No outside calls | fail on any request to a host other than the app |
+| Empty state | answer `GET /meters` with `[]` in the browser (request interception) |
+| Error state | answer 500 on the API calls in the browser, check the message, release, press Refresh |
 
-Select by role and visible text. An `id` or CSS class is used only when the criterion names it, else the builder is judged on something it was never told.
+Select by role and visible text. An `id` or CSS class only when the criterion names it, else the builder is judged on something it was never told.
 
-## 2. Evidence: the `screens` job
+## 2. Screenshot: `screens`
 
 - No secrets, no scenario checkout, same two containers.
-- Fixtures per page: `docs/design/screens/<page>.json` (path, viewport, seed data, states), read from the **base commit**, so a build PR cannot choose what gets photographed.
-- Fixed viewport (the mockup is 1400x900), time zone UTC, locale, animations off, fixed timestamps in the seed data.
-- One PNG per state, uploaded with `actions/upload-artifact`. Version 7 has `archive: false` for a single unzipped file. Whether it then shows in the browser is not verified.
-- The job is in `required` so a page that cannot be photographed is red. It judges nothing else.
+- `docs/design/screens/<page>.json` (path, viewport, seed data, states), read from the base commit.
+- Fixed viewport (the mockup is 1400x900), UTC, fixed locale, animations off, fixed timestamps.
+- One PNG per state as an artifact, linked from a PR comment. GitHub has no API to attach a picture to a comment, and the link expires.
+- In `required` for marked items: a page that cannot be photographed is red.
 
-GitHub has no API to attach a picture to a comment. The first version links the artifact from a PR comment (it expires). An inline picture would need the bot to push it to a branch through `publish.yml`; decide that only if clicking the link proves to be a bar.
-
-## 3. Advice: compare with the mockup
+## 3. Advice: `advise`
 
 Runs after verify, like `50-review`: trusted checkout, model secret in `factory-models`, no agent code executed.
 
-- Input: the PNGs, and the mockup from the base commit. Nothing from the scenarios.
-- Output: a list of differences (missing or extra text, column order, colour, alignment) in one PR comment that says it is advice.
-- The model gets no tools. The PNG and the model's answer are untrusted: neutralise mentions and links before posting.
-- Model: a non-Anthropic family from `factory/models.yaml`. Image input on the current Azure deployments is **not verified**.
-- A failed call posts "no advice" and stays green.
+- Input: the PNGs and the mockup from the base commit. Output: one comment with differences, marked as advice.
+- The model gets no tools. Picture and answer are untrusted: neutralise mentions and links.
+- A non-Anthropic family from `factory/models.yaml`. A failed call posts "no advice" and stays green.
 
 ## 4. Later: pixel diff
 
-- Baseline: a PNG a person copied to `docs/design/approved/<page>-<state>.png` in a PR. Today only the work item's `paths` keep an agent out of it (ADR-0020), so the path guard needs a rule that refuses this folder.
-- Compare only PNGs made by the same pinned image. An image bump means new baselines in the same PR.
-- No screenshot assertion is documented for Playwright Java, so this is a small compare of our own that writes a diff picture.
+Compare with a PNG a person copied to `docs/design/approved/`, made by the same pinned image. Advisory. The path guard must refuse that folder to agents. Playwright Java documents no screenshot assertion, so this is a small compare of our own.
 
 ## Supply chain
 
 | Item | Pin |
 | --- | --- |
-| Playwright image | `tag@sha256:` in the workflow; bump by reviewed PR, at least 14 days old |
-| Playwright library | exact version, equal to the image tag, or the browser is not found |
-| JRE image for the app | `tag@sha256:` |
+| Playwright image | `tag@sha256:`, bumped by reviewed PR, at least 14 days old |
+| Playwright library | exact version equal to the image tag; verify refuses a mismatch, because the acceptance `pom.xml` is outside this repository's review |
+| JRE image | `tag@sha256:` |
 | Seccomp profile | committed file |
-| Maven artifacts | exact versions; no hashes (gap). Look at Maven Resolver trusted checksums |
-
-The acceptance repo is private, so its `pom.xml` is outside this repository's review and policy checks. The verify job should refuse a library version that differs from the image tag.
+| Maven artifacts | exact versions, no hashes (gap) |
 
 ## What the builder can see
 
-| Sees | Does not see |
-| --- | --- |
-| criteria, mockup, screen fixtures, its own screenshot | scenario code, selectors, seed values of the scenarios, the private log |
+It sees the criteria, the mockup, the screen fixtures and its screenshot. It does not see scenario code, selectors, scenario seed values or the private log.
 
-- The only result that leaves `acceptance` is `AC-…: pass|FAIL`. No screenshot, video or Playwright trace from that run is uploaded: they show the scenario data and steps.
-- The public fixtures are not the scenario data. A page that hard-codes the fixture rows must still fail the gate.
-- Residual risk: the browser runs the agent's page in the container that holds the scenarios. A sandbox escape could read them or forge a result. It could not send them out, except to the `app` container, whose log is never published.
+- Only `AC-…: pass|FAIL` leaves `acceptance-ui`. No screenshot, video or trace from that run is uploaded.
+- The public fixtures are not the scenario data: a page that hard-codes the fixture rows must still fail.
+- Residual risk: the browser runs the agent's page next to the scenarios. A sandbox escape could read them or forge a result, but has no way out except the `app` log, which is never published.
 
-## Drafting scenarios
+## Writing a UI item
 
-`write_scenarios.py` needs a browser variant: allow `com.microsoft.playwright.` imports, and tell the model to use roles and visible text. `java.io` and `java.nio` stay forbidden. Widening the allow-list widens what a draft from untrusted issue text can do, so the person reading it remains the control.
-
-For #121 this needs criteria such as: "with no meters the page shows `No meters registered yet.`" or "a meter without readings shows `No readings yet` in the column `Last reading`". The issue form should ask a UI feature for the visible texts of each state.
+Criteria name what a person sees, for example: "with no meters the page shows `No meters registered yet.`". #121 has none like that. `write_scenarios.py` needs a `--ui` variant that also allows `com.microsoft.playwright.` imports; `java.io` and `java.nio` stay forbidden, and a person reads every draft.
 
 ## Stays a human check
 
-- Does it look right: spacing, colour, hierarchy, readability.
-- Is the mockup itself right.
-- Other screen sizes, keyboard use, screen readers. None of this is covered.
-- Approving a pixel-diff baseline.
-- Reading each drafted scenario.
+Looks (spacing, colour, hierarchy, readability), whether the mockup is right, other screen sizes, keyboard and screen readers, approving a baseline, reading the scenarios, and marking the item at the plan gate.
 
 ## Open before building
 
-- Whether the Playwright Java image contains Maven and a JDK 21; its documentation says neither. If not, another pinned way to run the tests is needed.
+- Whether the Playwright Java image contains Maven and a JDK 21; its documentation says neither.
+- Whether the Azure deployments accept image input.
 - Whether container user and runner user can share the private log directory.
-- Which path pattern means "UI file" (proposed: `app/src/main/resources/static/**`).
-- Image pull time per verify run.
 
 Sources: [Playwright Java Docker](https://playwright.dev/java/docs/docker), [upload-artifact](https://github.com/actions/upload-artifact), [Playwright Java assertions](https://playwright.dev/java/docs/test-assertions).
