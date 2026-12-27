@@ -158,8 +158,10 @@ jobs:
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
-      - name: Fetch Maven dependencies for the sandbox, from this workflow's own commit
-        run: python3 tools/sandbox_fetch.py
+      - name: Install sandbox-mvn and fetch its dependencies, from this workflow's own commit
+        run: |
+          sudo -n install -m 755 tools/sandbox_mvn.py /usr/local/bin/sandbox-mvn
+          python3 tools/sandbox_fetch.py
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ needs.prepare.outputs.base_sha }}

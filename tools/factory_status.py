@@ -1,6 +1,7 @@
 import argparse, dataclasses, itertools, json, os, pathlib, sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import repo_slug  # noqa: E402
 import solo_merge  # noqa: E402
 from check_merge_records import approved_by_another  # noqa: E402
 from unblock import parse_dependencies  # noqa: E402
@@ -81,7 +82,7 @@ def pending_production(github):
 
 def solo_command(repo, number, findings=()):
     accepts = "".join(f" --accept \"{i}=\"" for i in findings)
-    target = "" if repo == solo_merge.DEFAULT_REPO else f" --repo {repo}"
+    target = "" if repo == repo_slug.default_repo() else f" --repo {repo}"
     return f"python tools/solo_merge.py {number} --reason \"{REASON}\"{accepts}{target}"
 
 
@@ -145,7 +146,7 @@ def consistent_pr_step(github, pr):
     step = pr_step(github, pr, facts)
     if github.pr(number)["headRefOid"] != facts["headRefOid"]:
         return "the head moved while this was read, run again", "python tools/factory_status.py" + (
-            "" if github.repo == solo_merge.DEFAULT_REPO else f" --repo {github.repo}")
+            "" if github.repo == repo_slug.default_repo() else f" --repo {github.repo}")
     return step
 
 
@@ -216,9 +217,12 @@ def render(items):
 def main(argv=None, github=None):
     sys.stdout.reconfigure(encoding="utf-8")
     p = argparse.ArgumentParser()
-    p.add_argument("--repo", default=solo_merge.DEFAULT_REPO)
+    p.add_argument("--repo")
     a = p.parse_args(argv)
     if github is None:
+        a.repo = a.repo or repo_slug.default_repo()
+        if not a.repo:
+            p.error("no GITHUB_REPOSITORY and no github.com origin remote: pass --repo OWNER/NAME")
         os.chdir(pathlib.Path(__file__).resolve().parents[1])
         github = GitHub(a.repo)
     try:

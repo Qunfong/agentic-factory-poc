@@ -121,7 +121,8 @@ class PullRequestStepTest(unittest.TestCase):
 
     def test_solo_merge_keeps_a_non_default_repo(self):
         self.assertTrue(only(pushed=[ME]).command.endswith(" --repo o/r"))
-        self.assertNotIn("--repo", status.solo_command(solo_merge.DEFAULT_REPO, 5))
+        with mock.patch.object(status.repo_slug, "default_repo", return_value="own/repo"):
+            self.assertNotIn("--repo", status.solo_command("own/repo", 5))
 
     def test_a_moved_head_prints_no_approval_or_merge(self):
         github = FakeGitHub(pulls=[pull()])

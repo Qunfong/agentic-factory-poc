@@ -13,13 +13,14 @@ Quiet by design (Decision 4): stdout gets only step names, tool names, counts, e
 the final result line. Model text, tool arguments and file contents are written to the
 run-record transcript file (--out) instead, never printed.
 
-run_mvn runs through tools/sandbox_mvn.py: a container with no network, no environment and no host files
+run_mvn runs through /usr/local/bin/sandbox-mvn (tools/sandbox_mvn.py, installed by the workflow from its own
+commit, outside the checkout): a container with no network, no environment and no host files
 but a read-only app/. The loop holds the model key, so code the model wrote never runs on this host.
 run_mvn's child process also has the key removed from its environment (Decision 6). Docker is required.
 
 Usage: tools/tester_loop.py --prompt-file FILE --charter FILE --out FILE [--repo-root DIR]
 """
-import argparse, json, os, pathlib, re, subprocess, sys, time
+import argparse, json, os, pathlib, re, signal, subprocess, sys, threading, time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from check_paths import compile_glob, unsafe  # noqa: E402
@@ -27,14 +28,23 @@ from check_tester_output import (  # noqa: E402
     TEST_COMPILE_ARGS, TEST_COMPILE_FAILED, Finding, methodless_test_files)
 from review import InfraFailure, completion_args, with_backoff  # noqa: E402
 import responses_api  # noqa: E402
+from sandbox_mvn import CLEANUP_TIMEOUT_S, HOST_DEADLINE_S  # noqa: E402
 
 WRITE_GLOB = compile_glob("app/src/test/**")
 TEST_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.$]*(#[A-Za-z_][A-Za-z0-9_]*)?$")
 SCRUBBED_ENV_KEYS = ("AZURE_OPENAI_API_KEY",)
 MAX_TURNS = 60          # backstop only; the charter's max_active_minutes is the real limit
 MAX_FILE_BYTES = 200_000
-MVN_TIMEOUT_S = 600
-SANDBOX = pathlib.Path(__file__).resolve().parent / "sandbox_mvn.py"
+WRAPPER_OVERHEAD_S = 30
+MVN_TIMEOUT_S = HOST_DEADLINE_S + CLEANUP_TIMEOUT_S + WRAPPER_OVERHEAD_S
+SANDBOX = pathlib.Path("/usr/local/bin/sandbox-mvn")
+OUTPUT_TAIL_CHARS = 4000
+OUTPUT_TAIL_BYTES = 4 * OUTPUT_TAIL_CHARS
+READ_CHUNK_BYTES = 65536
+DRAIN_TIMEOUT_S = 10
+STOP_GRACE_S = CLEANUP_TIMEOUT_S + 5
+KILL_WAIT_S = 10
+KILL_SIGNAL = getattr(signal, "SIGKILL", signal.SIGTERM)
 DOCKER_FAILED = 125
 LIMIT_EXITS = (124, 137)
 BEGIN_MESSAGE = "Begin. Use only the tools provided; there is no shell, network or git access."
@@ -164,22 +174,89 @@ def write_file(repo_root, path, content, own=frozenset()):
     return f"wrote {path} ({len(content)} bytes)"
 
 
+def keep_tail(stream, tail):
+    with stream:
+        for chunk in iter(lambda: stream.read1(READ_CHUNK_BYTES), b""):
+            tail += chunk
+            del tail[:-OUTPUT_TAIL_BYTES]
+
+
+def signal_tree(proc, signum):
+    if not hasattr(os, "killpg"):
+        proc.send_signal(signum)
+        return
+    try:
+        os.killpg(proc.pid, signum)
+    except ProcessLookupError:
+        pass
+
+
+def stop_tree(proc):
+    signal_tree(proc, signal.SIGTERM)
+    try:
+        proc.wait(STOP_GRACE_S)
+    except subprocess.TimeoutExpired:
+        pass
+    signal_tree(proc, KILL_SIGNAL)
+    try:
+        proc.wait(KILL_WAIT_S)
+    except subprocess.TimeoutExpired as e:
+        raise ToolError("the maven sandbox could not be stopped") from e
+
+
+def drained(readers):
+    for reader in readers:
+        reader.join(DRAIN_TIMEOUT_S)
+    return not any(reader.is_alive() for reader in readers)
+
+
+def as_text(tail):
+    return bytes(tail).decode("utf-8", errors="replace").replace("\r\n", "\n")[-OUTPUT_TAIL_CHARS:]
+
+
+def run_keeping_tail(command, cwd, env, timeout):
+    proc = subprocess.Popen(command, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, start_new_session=True)
+    tails = bytearray(), bytearray()
+    readers = [threading.Thread(target=keep_tail, args=pair, daemon=True)
+               for pair in zip((proc.stdout, proc.stderr), tails)]
+    for reader in readers:
+        reader.start()
+    try:
+        proc.wait(timeout)
+    except BaseException:
+        stop_tree(proc)
+        drained(readers)
+        raise
+    if not drained(readers):
+        signal_tree(proc, KILL_SIGNAL)
+        raise ToolError("the maven sandbox output did not close, so there is no test result")
+    return subprocess.CompletedProcess(command, proc.returncode, *map(as_text, tails))
+
+
+def sandbox_command(repo_root, args):
+    if SANDBOX.resolve().is_relative_to(pathlib.Path(repo_root).resolve()):
+        raise ToolError("the maven sandbox wrapper resolves inside the checkout")
+    return [str(SANDBOX), *args]
+
+
 def run_mvn(repo_root, args):
     err = validate_mvn_args(args)
     if err:
         raise ToolError(err)
+    command = sandbox_command(repo_root, args)
     env = {k: v for k, v in os.environ.items() if k not in SCRUBBED_ENV_KEYS}
     try:
-        proc = subprocess.run([sys.executable, str(SANDBOX), *args], cwd=repo_root, env=env, capture_output=True, text=True,
-                              timeout=MVN_TIMEOUT_S)
+        proc = run_keeping_tail(command, repo_root, env, MVN_TIMEOUT_S)
     except subprocess.TimeoutExpired as e:
         raise ToolError(f"mvn timed out after {MVN_TIMEOUT_S}s") from e
+    except OSError as e:
+        raise ToolError("the maven sandbox could not start") from e
     if proc.returncode == DOCKER_FAILED:
         raise ToolError("the maven sandbox could not start")
     if proc.returncode in LIMIT_EXITS:
         raise ToolError("mvn hit the sandbox time or memory limit, so there is no test result")
-    tail = lambda s: s[-4000:]
-    return {"exit_code": proc.returncode, "stdout": tail(proc.stdout), "stderr": tail(proc.stderr)}
+    return {"exit_code": proc.returncode, "stdout": proc.stdout, "stderr": proc.stderr}
 
 
 DISPATCH = {"read_file": read_file, "list_files": list_files, "write_file": write_file, "run_mvn": run_mvn}

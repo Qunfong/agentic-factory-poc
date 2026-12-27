@@ -23,7 +23,7 @@ F142 AC-5 limits stored readings to `meter.limits.max-readings` (default 10000).
 
 ## Consequences
 
-- Memory is bounded: at most `max-readings` readings, each with an `id` of at most 64 characters and a `kwh` of at most 19 characters (F142 ADR proposed-bounded-input-constraints).
+- Memory is bounded: at most `max-readings` readings, each with an `id` of at most 64 characters and a `kwh` of at most 43 characters (F142 ADR proposed-bounded-input-constraints).
 - One client can fill the store and lock others out until a `DELETE`. That is accepted for the demo, since rate limiting and auth are out of scope.
 - `POST /readings` stays O(n) under the lock, with n capped at 10000 by default.
 

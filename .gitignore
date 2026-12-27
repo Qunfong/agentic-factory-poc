@@ -7,3 +7,6 @@ run-record.json
 
 acceptance-repo-example/target/
 bench-review.json
+
+.idea/
+*.log

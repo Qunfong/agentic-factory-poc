@@ -63,7 +63,19 @@ Then open <http://localhost:8080/overview.html>.
 python tools/run_tests.py
 ```
 
-**The factory on your own repository** needs a GitHub App, a second private repository and paid model accounts: see [one-time setup](#one-time-setup-github). Specs, code and diffs go to the model providers, so do not use a repository with real secrets or data.
+**The factory on your own repository** needs a GitHub App, a second private repository and paid model accounts: see [one-time setup](#one-time-setup-github). Read [before you run it](#before-you-run-it) first.
+
+## Before you run it
+
+This is a proof of concept, not a product, and it comes without warranty or support.
+
+- **Bring your own model keys. You pay.** Every run calls paid models on your accounts: a Claude subscription token and Azure AI deployments. Nothing here caps your spend. Set budgets with your providers, and check that their terms allow use from CI.
+- **Your code goes to the model providers.** Specs, issues, source code and diffs are sent to Anthropic and to the models you deploy in Azure AI.
+- **Do not run it on a repository with real secrets or real data.** Agents act on issue and comment text in jobs that hold a model credential. The code they write runs in a sandbox without network, which is one control, not a guarantee. Use a repository you can afford to lose, with keys made for it that you can revoke.
+
+## What you need
+
+A GitHub repository (public on a Free plan, because of the rulesets), a factory-bot GitHub App, the model accounts above, a second private repository for the acceptance scenarios, and locally Java 21, Maven, Python 3 and the `gh` CLI. Fork or copy the repository, replace the owner in `.github/CODEOWNERS` with your own login or team, and follow [One-time setup](#one-time-setup-github).
 
 ## Documentation
 
@@ -74,6 +86,7 @@ python tools/run_tests.py
 - [Product plan](docs/product/plan.md) (draft)
 - [Security](SECURITY.md)
 - [Demo deploy on Vercel](docs/deploy-vercel.md)
+- [Contributing and licence](#contributing-and-licence): AGPL-3.0-only
 
 ## HTTP API
 
@@ -81,9 +94,9 @@ Run the meter service with `mvn -f app/pom.xml spring-boot:run`. It listens on `
 
 | Endpoint | Success | Errors |
 | --- | --- | --- |
-| `POST /meters` | 201 Created, body `{"id", "type", "unit"}` | 400: `id` blank, missing or longer than 64 characters, `type` missing or unknown (`electricity`, `solar`, `ev_charger`, `gas`, `battery`, `transformer`; case-sensitive), or unreadable JSON. 409: `id` already registered (`/problems/meter-already-registered`) |
+| `POST /meters` | 201 Created, body `{"id", "type", "unit"}` | 400: `id` blank, missing or longer than 64 characters (UTF-16 code units), `type` missing or unknown (`electricity`, `solar`, `ev_charger`, `gas`, `battery`, `transformer`; case-sensitive), or unreadable JSON. 409: `id` already registered (`/problems/meter-already-registered`) |
 | `GET /meters` | 200 OK, JSON array of `{"id", "type", "unit"}` ordered by `id` (empty if none) | none specific |
-| `POST /readings` | 201 Created, body echoes the reading; 200 OK with the stored reading when `meterId`, `takenAt` and `kwh` match one | 400: `meterId` blank, missing or longer than 64 characters, `takenAt` missing, not an ISO-8601 instant or outside `0000-01-01T00:00:00Z`..`9999-12-31T23:59:59Z`, `kwh` missing, negative, or with more than 12 integer digits or 30 decimal places, or unreadable JSON. 404: meter not registered (`/problems/meter-not-found`). 409: same meter and time with another `kwh` (`/problems/reading-conflict`). 507: new reading while the store holds `meter.limits.max-readings` readings (default 10000, all meters; `/problems/store-full`); delete readings to free room |
+| `POST /readings` | 201 Created, body echoes the reading; 200 OK with the stored reading when `meterId`, `takenAt` and `kwh` match one | 400: `meterId` blank, missing or longer than 64 characters (UTF-16 code units), `takenAt` missing, not an ISO-8601 instant or outside `0000-01-01T00:00:00Z`..`9999-12-31T23:59:59Z`, `kwh` missing, negative, or with more than 12 integer digits or 30 decimal places, or unreadable JSON. 404: meter not registered (`/problems/meter-not-found`). 409: same meter and time with another `kwh` (`/problems/reading-conflict`). 507: new reading while the store holds `meter.limits.max-readings` readings (default 10000, all meters; `/problems/store-full`); delete readings to free room |
 | `GET /meters/{id}` | 200 OK, `{"id", "type", "unit"}` | 404: meter not registered |
 | `GET /readings?meterId={id}` | 200 OK, JSON array ordered by `takenAt` (empty if none). Optional `from`, `to` (instants, inclusive), `page` (from 0), `size` (1 to 100, default 20). Without `meterId`: all meters | 400: invalid `from`, `to`, `page` or `size` |
 | `GET /readings/latest?meterId={id}` | 200 OK, the newest reading | 400: `meterId` missing. 404: meter not registered, or no reading (`/problems/reading-not-found`) |
@@ -121,7 +134,7 @@ Diagram, trust boundaries and stages: [factory architecture](docs/design/factory
 | 3 Breakdown | **Merging the spec PR = plan gate** (CODEOWNERS: tech lead) | Script creates work-item issues | `20-breakdown.yml`, `25-dispatch.yml` (WIP limit) |
 | 4 Implementation | Dispatch per work item | Tester (OpenAI Codex) writes tests, builder (Claude Code + its pinned skills) implements | `30-build.yml` |
 | 5 Verify | PR or merge queue | Build, tests, gitleaks, Semgrep, hidden acceptance (separate repo) | `40-verify.yml`, `45-fix-round.yml` (max 2 rounds) |
-| 6 Review and merge | Verify green | AI review: OpenAI, Grok and DeepSeek, 2-of-3 consensus, cross-family verification of single-source findings; **merge = human** | `50-review.yml`, branch protection |
+| 6 Review and merge | Verify green | AI review: OpenAI, Moonshot and DeepSeek, 2-of-3 consensus, cross-family verification of single-source findings; **merge = human** | `50-review.yml`, branch protection |
 | 7 Release | Merge to `master` | Staging automatic; **production = release owner** (environment approval) | `60-release.yml` |
 
 Orchestration in this POC is GitHub Actions plus issue labels and workflow dispatch. Production replaces this with a durable workflow engine (ADR-015).
@@ -132,9 +145,9 @@ Orchestration in this POC is GitHub Actions plus issue labels and workflow dispa
 | --- | --- | --- |
 | Spec writer, builder | Claude (Claude Code) | Strongest coding harness; skills and plugins |
 | Tester | OpenAI (Codex) | Another family than the builder, so tests do not share its blind spots |
-| Reviewers amber and red | OpenAI + xAI (Grok) + DeepSeek | Three independent families, none the builder's. A finding raised by 2 of 3 is strong; a single-source finding is verified by another family |
+| Reviewers amber and red | OpenAI + Moonshot (Kimi) + DeepSeek | Three independent families, none the builder's. A finding raised by 2 of 3 is strong; a single-source finding is verified by another family |
 
-Routing lives in `factory/models.yaml`: Claude `claude-opus-5-5` through claude-code-action, Azure OpenAI deployment `gpt-5`, Azure deployments `grok-4.7` and `DeepSeek-V4.1-Flash-1017` on the same resource and key. Red-tier PRs always get `needs-human-review`. A reviewer the providers rate-limit is an `infra-failure`; with fewer than 2 reviewers answering the review is incomplete and gets `needs-human-review`, never a pass. `python tools/check_secrets_env.py` shows which roles can run.
+Routing and the exact model and deployment names live in `factory/models.yaml`. The OpenAI, Moonshot and DeepSeek models are deployments on one Azure AI resource with one key; deploy them under those names or change the file. Red-tier PRs always get `needs-human-review`. A reviewer the providers rate-limit is an `infra-failure`; with fewer than 2 reviewers answering the review is incomplete and gets `needs-human-review`, never a pass. `python tools/check_secrets_env.py` shows which roles can run.
 
 ## One-time setup (GitHub)
 
@@ -143,7 +156,7 @@ Routing lives in `factory/models.yaml`: Claude `claude-opus-5-5` through claude-
    - `GATE_ROLES` = `{"gate:intent-approved": ["<po-login>"]}`
    - `WIP_LIMIT` = `3`
    - `AZURE_OPENAI_ENDPOINT` = `https://<resource>.openai.azure.com` (no trailing slash)
-   - `AZURE_AI_V1_ENDPOINT` = `https://<resource>.services.ai.azure.com/openai/v1` (Grok reviewer; same key as `AZURE_OPENAI_API_KEY`)
+   - `AZURE_AI_V1_ENDPOINT` = `https://<resource>.services.ai.azure.com/openai/v1` (tester and reviewers; same key as `AZURE_OPENAI_API_KEY`)
    - `ACCEPTANCE_REPO` = `<org>/meter-acceptance`
    - `FACTORY_APP_ID` = the factory-bot App's id (publish reads it; `FACTORY_APP_CLIENT_ID` replaces it once publish moves to `client-id`)
    - `FACTORY_APP_CLIENT_ID` = the App's public client id
@@ -165,23 +178,26 @@ Routing lives in `factory/models.yaml`: Claude `claude-opus-5-5` through claude-
 
 ```bash
 tools/bootstrap.sh --org my-org --repo agentic-factory-poc --po-logins po-user --release-owner rel-owner \
-  --factory-bot-login 'agentic-factory-bot-qunfong[bot]'
+  --factory-bot-login '<app-slug>[bot]'
 tools/bootstrap.sh --org my-org --repo agentic-factory-poc --po-logins po-user --release-owner rel-owner \
-  --factory-bot-login 'agentic-factory-bot-qunfong[bot]' --apply
+  --factory-bot-login '<app-slug>[bot]' --apply
 ```
 
 ```powershell
-.\tools\bootstrap.ps1 -Org my-org -Repo agentic-factory-poc -PoLogins po-user -ReleaseOwner rel-owner -FactoryBotLogin 'agentic-factory-bot-qunfong[bot]'
-.\tools\bootstrap.ps1 -Org my-org -Repo agentic-factory-poc -PoLogins po-user -ReleaseOwner rel-owner -FactoryBotLogin 'agentic-factory-bot-qunfong[bot]' -Apply
+.\tools\bootstrap.ps1 -Org my-org -Repo agentic-factory-poc -PoLogins po-user -ReleaseOwner rel-owner -FactoryBotLogin '<app-slug>[bot]'
+.\tools\bootstrap.ps1 -Org my-org -Repo agentic-factory-poc -PoLogins po-user -ReleaseOwner rel-owner -FactoryBotLogin '<app-slug>[bot]' -Apply
 ```
 
 Run with `--help` / `-Help` for team slugs, `--azure-openai-endpoint` and the other options.
 
-**Personal account (this repo).** Bootstrap looks up whether `--org` is a user or an organisation, or takes `--owner-type user|org` for a dry run without network. A personal account has no teams, so code owners are logins and the team checks are skipped. A merge queue needs an organisation, so pass `--no-merge-queue`. With one maintainer, two weakenings are approved in [ADR 0002](docs/adr/0002-single-maintainer-bypass.md), each behind its own flag and off by default: `--admin-bypass-via-pr` lets repository admins merge a PR without an approving review. It bypasses only `factory-default-branch-review`, so required checks still block and direct pushes stay blocked. It also skips the squash-only setting, but linear history still holds, so a bypassed merge can squash or rebase and never adds a merge commit. `--allow-self-review` lets the production reviewer approve their own deploy. Run `--apply` only after the repo is public. Before that, GitHub Free refuses rulesets on the private repo, and bootstrap stops before it changes anything.
+**Personal account.** Bootstrap looks up whether `--org` is a user or an organisation, or takes `--owner-type user|org` for a dry run without network. A personal account has no teams, so code owners are logins and the team checks are skipped. A merge queue needs an organisation, so pass `--no-merge-queue`. With one maintainer, two weakenings are approved in [ADR 0002](docs/adr/0002-single-maintainer-bypass.md), each behind its own flag and off by default: `--admin-bypass-via-pr` lets repository admins merge a PR without an approving review. It bypasses only `factory-default-branch-review`, so required checks still block and direct pushes stay blocked. It also skips the squash-only setting, but linear history still holds, so a bypassed merge can squash or rebase and never adds a merge commit. `--allow-self-review` lets the production reviewer approve their own deploy. Run `--apply` only after the repo is public. Before that, GitHub Free refuses rulesets on the private repo, and bootstrap stops before it changes anything.
 
 ```bash
-tools/bootstrap.sh --org Qunfong --repo agentic-factory-poc --po-logins Qunfong --release-owner Qunfong   --factory-bot-login 'agentic-factory-bot-qunfong[bot]' --factory-app-client-id Iv23li9hQDpqKkPJL1vo   --no-merge-queue --admin-bypass-via-pr --allow-self-review --apply
+tools/bootstrap.sh --org '<your-login>' --repo '<your-repo>' --po-logins '<your-login>' --release-owner '<your-login>' \
+  --factory-bot-login '<app-slug>[bot]' --factory-app-client-id '<app-client-id>' --no-merge-queue
 ```
+
+This prints what it would do. Add `--apply` to execute. Add the two bypass flags only if you have read ADR 0002 and accept what they give up.
 
 `--apply` also turns Discussions off, turns on private vulnerability reporting (the route in `SECURITY.md`), and makes every outside contributor's fork PR wait for approval before workflows run. GitHub accepts the last two only on a public repo, so rerun `--apply` right after the repo goes public. `FACTORY_BOT_LOGIN` is the App's bot login: the `authorize` job lets it, a maintainer or an admin start an agent, and nobody else.
 
@@ -216,6 +232,12 @@ For a free public demo outside the release gate, see [docs/deploy-vercel.md](doc
 | Run records as artifacts | Append-only, hash-chained store |
 | Factory config in this repo under CODEOWNERS | Separate factory-config repo that agents cannot write to |
 | GitHub-hosted runners | Untrusted runner pool without network access to internal systems |
-| Azure `gpt-5` is both the tester and a verifier/reviewer (one OpenAI deployment) | A separate model family, or at least a separate deployment, per role (ANSWERS Q1) |
+| One Azure OpenAI deployment is both the tester and a verifier/reviewer | A separate model family, or at least a separate deployment, per role (ANSWERS Q1) |
 | DeepSeek reviewer is a flash model the Azure catalog lists as Preview; red tier keeps mandatory human review | A generally available DeepSeek model, and a decision on the red-tier rule from brief 015's measurements |
 | A reverted work item's ACs stay in the regression scope: the regression goes red and a person decides. Retiring them takes a spec PR that marks them retired | An AC lifecycle with an explicit retire step (ANSWERS Q25) |
+
+## Contributing and licence
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). The factory is licensed under the [GNU Affero General Public License v3.0 only](LICENSE) (`AGPL-3.0-only`); see [NOTICE](NOTICE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). If you change the factory and distribute it, or let others use your changed version over a network, the licence requires you to offer them your source.
+
+The licence covers the factory: the files in this repository. It does not by itself apply to code the agents write for you in your own repository. Code that copies or is built on files from this repository, including the sample service in `app/`, stays under the AGPL. Your model providers' terms also apply to what their models produce. This is a plain-language summary, not legal advice; the [licence text](LICENSE) decides.
