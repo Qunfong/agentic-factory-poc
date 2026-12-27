@@ -9,7 +9,7 @@ Agent jobs hold model credentials, so model-written code must never run on the r
 caller passes reaches docker: every argument goes to the mvn inside the container. There is no option to
 open the network. Memory, writable storage and run time are capped. Standard library only: the workflow installs this one file as /usr/local/bin/sandbox-mvn.
 """
-import pathlib, subprocess, sys, uuid
+import pathlib, signal, subprocess, sys, uuid
 
 IMAGE = "maven:3.9-eclipse-temurin-21@sha256:99e61abcff91a9b1333463bd8451fb18495d6eba9250ac66a338b518f8278320"
 CACHE_VOLUME = "factory-m2"
@@ -65,7 +65,21 @@ def offline_maven(app_dir, mvn_args):
 
 
 def remove_container(name):
-    subprocess.run(["docker", "rm", "--force", name], stdin=subprocess.DEVNULL, capture_output=True, timeout=CLEANUP_TIMEOUT_S)
+    try:
+        done = subprocess.run(["docker", "rm", "--force", name], stdin=subprocess.DEVNULL, capture_output=True,
+                              text=True, timeout=CLEANUP_TIMEOUT_S)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return done.returncode == 0 or "No such container" in done.stderr
+
+
+def remove_or_report(command):
+    if not remove_container(command[command.index("--name") + 1]):
+        print("sandbox-mvn: the container could not be removed", file=sys.stderr)
+
+
+def stop_on_signal(signum, frame):
+    sys.exit(TIMED_OUT)
 
 
 def main(argv=None):
@@ -83,12 +97,13 @@ def run_with_deadline(command):
         return subprocess.run(command, stdin=subprocess.DEVNULL, timeout=HOST_DEADLINE_S).returncode
     except subprocess.TimeoutExpired:
         print(f"sandbox-mvn: stopped after {HOST_DEADLINE_S}s", file=sys.stderr)
-        try:
-            remove_container(command[command.index("--name") + 1])
-        except subprocess.TimeoutExpired:
-            print("sandbox-mvn: the container could not be removed", file=sys.stderr)
+        remove_or_report(command)
         return TIMED_OUT
+    except BaseException:
+        remove_or_report(command)
+        raise
 
 
 if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, stop_on_signal)
     sys.exit(main())
