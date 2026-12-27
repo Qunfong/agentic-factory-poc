@@ -32,7 +32,7 @@ import org.springframework.web.bind.annotation.*;
 
 /** Seed endpoint so the factory has something real to extend. */
 @RestController
-public class ReadingController {
+public class ReadingController implements ReadingSource {
 
     public record Reading(@NotBlank @Size(max = 64, message = "must be at most 64 characters") String meterId,
                           @NotNull @TakenAtBounds Instant takenAt,
@@ -78,6 +78,11 @@ public class ReadingController {
         }
         this.meters = meters;
         this.maxReadings = maxReadings;
+    }
+
+    @Override
+    public List<Reading> readingsOf(String meterId) {
+        return readings.stream().filter(r -> r.meterId().equals(meterId)).toList(); // snapshot iterator
     }
 
     @PostMapping("/readings")

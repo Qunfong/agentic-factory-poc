@@ -21,6 +21,7 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -100,6 +101,18 @@ public final class Tariffs {
 
     public List<TariffVersion> versions() {
         return versions;
+    }
+
+    /** The version with the greatest effectiveFrom <= month; empty if month is before the first version. */
+    public Optional<TariffVersion> versionFor(YearMonth month) {
+        TariffVersion found = null;
+        for (TariffVersion v : versions) { // ascending, so the last match wins
+            if (v.effectiveFrom().isAfter(month)) {
+                break;
+            }
+            found = v;
+        }
+        return Optional.ofNullable(found);
     }
 
     private static Map<MeterType, Rates> rates(Object value, String source, String path) {
