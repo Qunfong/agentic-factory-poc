@@ -952,3 +952,39 @@ State seen: master `dee6aa3` (was `5df0d76`; 20 new commits: F100/F107/F115 WI-1
 
 ### Next run (one step each)
 - Step 3 remainder (R6 evidence on `60-release.yml`), then step 5 (brief 019).
+
+## Cowork run 2026-12-27 b (review of merged PR #131 / F121 WI-1; master `056852f`)
+State seen: master `056852f` (was `dee6aa3`; one new commit: F121 WI-1, PR #131 merged 2026-12-27T11:32Z by Qunfong). Open: issues #68, #119-#122, #127; PRs #123, #124, #128, #132 (docs: measured factory runs). Not read this run: new QUESTIONS/STATUS sections, comments on #123/#124/#132, brief 019. The factory is running again (builds/reviews of 11:3x succeeded), so no credit/key stop.
+
+**Findings**
+- **N1 #131 correction of my earlier A2.** The failing step of the `acceptance` job (run 52046029073) is "Run the scenarios in scope, report AC IDs only", not an artifact download as I wrote on 2026-12-27. `required` (check-run 160926646583) ran 4 s after it and passed. This fits ADR-0022 only if `acceptance_run.py --gate` wrote `gate=pass` to `$GITHUB_OUTPUT` before exiting non-zero on non-gate scenarios; `40-verify.yml` lines 245-250 check `$GATE = pass`, not the job result. Not verified from the job log. Evidence for the code: `OverviewController` is 23 lines, serves `pages/overview.html` outside `static/`; `OverviewPageTest` (119 lines, tags AC-F121-1/2) is new, no existing test touched; `build-test` and `static` green on head `aee8aee`.
+- **A1 (open, process) merge with `acceptance` red.** The PR was merged with `acceptance` = failure. Allowed by the rule "rest of scope only reports" (2026-11-20), but the red scenarios were not named in the PR. Ask Qun to confirm which AC IDs failed and that none is an F121 AC.
+- **N2 PR #128 (F119)** is now `behind` (head `a5f6e85`), `verify` run 52102708635 failed; the earlier A1 (F21/F33 tests contradict F119) is still the likely cause. Not re-checked this run.
+- No R-item closed this run. R1, R3, R5, R6, brief 013 A1/A2 and round 4 B1/B2 remain as listed on 2026-12-27.
+
+**Waiting for Qun**
+- Decision on `concurrency` for the `production` job (R6).
+- For #128: amend F119 to name the F21/F33 tests, or reject.
+- Which AC IDs failed in the `acceptance` job of #131 (run 52046029073), and whether that is accepted.
+
+### Next run (one step each)
+- Step 3 remainder: R6 evidence on `60-release.yml`; then step 5 (brief 019).
+
+
+## Cowork run 2026-12-27 c (catch-up step 3 remainder: R6 evidence; master `de849d6`)
+State seen: master `de849d6` (was `dee6aa3`; commits incl. #128 F119, #131 F121, #132-#135). Open PRs #136, #137, #138; issues #68, #119-#124, #136-#138. Not read this run: new QUESTIONS/STATUS sections, brief 019, content of #136-#138 beyond title and file list.
+
+**Closed with evidence**
+- **N1 PR #128 and #131 are merged** (F119 as `dd7f87d`, F121 as `056852f`). The #128 conflict (F21/F33 tests vs idempotent POST) was resolved by a maintainer test fix; the merge record is a `solo-merge` marker (class E1, head `3b76736`, reason "maintainer pushed test fix for the new idempotency rule"). So the earlier "Waiting for Qun" item on #128 is settled. The #131 `acceptance` digest-mismatch is no longer blocking; cause not investigated.
+
+**Open**
+- **A1 R6 stays open.** On master `de849d6`, `.github/workflows/60-release.yml` job `production` (line 81) has `environment: production` and a fail-closed reviewer check, but no `concurrency`, no `timeout-minutes` and no `wait-timer`; `grep concurrency` in the file finds nothing. A pending approval therefore waits the GitHub default of 30 days, and a second release can queue behind it. Cowork cannot read the environment settings (API path refused by the proxy), so the reviewer rule itself is not verified from here.
+  Proposed fix (protected change, `.github/**`, for Qun or a work item): `concurrency: {group: production-release, cancel-in-progress: false}` at job level and `timeout-minutes` on the approval-bound job.
+- **N2 PR #136 (pin actions to SHAs), #137 (sandboxed Maven), #138 (open-source prep)** are open and not reviewed yet. #137 touches `.github/workflows/30-build.yml` and `tools/` (security path): review next, ahead of #136. #138 adds LICENSE/SECURITY/NOTICE: check that no secret or internal host name lands in a public repo before merge.
+
+**Waiting for Qun**
+- Decide R6 fix: add `concurrency` + `timeout-minutes` to the `production` job (see A1).
+- Merge or reject #136-#138 after review; #138 is a publication decision.
+
+### Next run (one step each)
+- Review PR #137 (sandbox), then #136, then step 3 R1/R3/R5 and brief 013 A1/A2.
