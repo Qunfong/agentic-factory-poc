@@ -87,7 +87,7 @@ class RunScopeTest(unittest.TestCase):
         self.assertEqual(runner.ran, ["AC-F1-1", "AC-F1-2", "AC-F1-3"])
         lines, ok = r.report(verdicts)
         self.assertTrue(ok)
-        self.assertEqual(lines[-1], "acceptance: 3 in scope, 3 pass, 0 FAIL (0 without a scenario, 0 run errors)")
+        self.assertEqual(lines[-1], "acceptance: 3 in scope, 3 pass, 0 FAIL, 0 waived (0 without a scenario, 0 run errors)")
 
     def test_ac_without_a_scenario_fails(self):
         lines, ok = r.report(r.run_scope(["AC-F1-1", "AC-F1-9"], FakeRunner(verdicts={"AC-F1-1": V.PASS})))
@@ -122,6 +122,33 @@ class RunScopeTest(unittest.TestCase):
                     code = r.main(["run", "--pom", "p", "--scope", "AC-F1-1 AC-F1-2", "--gate", gate,
                                    "--github-output", str(out), "--app-url", "u", "--log", "l"])
                 self.assertEqual((code, out.read_text(encoding="utf-8")), (1, expected))
+
+    def run_cli(self, scope, verdicts, compiles=True):
+        runner = FakeRunner(compiles=compiles, verdicts=verdicts)
+        with unittest.mock.patch.object(r, "Maven", lambda *a: runner), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            code = r.main(["run", "--pom", "p", "--scope", scope, "--app-url", "u", "--log", "l"])
+        return code, out.getvalue().splitlines(), runner.ran
+
+    def test_waived_ac_without_a_scenario_is_shown_as_waived_and_does_not_fail(self):
+        code, lines, ran = self.run_cli("AC-F1-1 waived:AC-F1-2", {"AC-F1-1": V.PASS})
+        self.assertEqual(code, 0)
+        self.assertEqual(lines, ["AC-F1-1: pass", "AC-F1-2: waived",
+                                 "acceptance: 2 in scope, 1 pass, 0 FAIL, 1 waived (0 without a scenario, 0 run errors)"])
+        self.assertEqual(ran, ["AC-F1-1", "AC-F1-2"])
+
+    def test_unlisted_ac_without_a_scenario_still_fails_next_to_a_waived_one(self):
+        code, lines, _ = self.run_cli("waived:AC-F1-1 AC-F1-2", {})
+        self.assertEqual(code, 1)
+        self.assertEqual(lines[:2], ["AC-F1-1: waived", "AC-F1-2: FAIL"])
+        self.assertIn("1 FAIL, 1 waived (1 without a scenario", lines[-1])
+
+    def test_waiver_covers_only_a_missing_scenario(self):
+        for verdict, line in ((V.PASS, "AC-F1-1: pass"), (V.FAILED, "AC-F1-1: FAIL"), (V.RUN_ERROR, "AC-F1-1: FAIL")):
+            _, lines, _ = self.run_cli("waived:AC-F1-1", {"AC-F1-1": verdict})
+            self.assertEqual(lines[0], line)
+        code, lines, _ = self.run_cli("waived:AC-F1-1", {}, compiles=False)
+        self.assertEqual((code, lines[0]), (1, "AC-F1-1: FAIL"))
 
     def test_report_lines_are_ac_ids_and_verdicts_only(self):
         lines, _ = r.report({"AC-F1-1": V.FAILED, "AC-F1-2": V.RUN_ERROR, "AC-F1-3": V.PASS})

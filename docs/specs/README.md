@@ -16,7 +16,8 @@ The work item's own scenarios must pass before its PR can merge (ADR-0022), so w
 For an AC that cannot be tested over HTTP, add it to that item in `work-items.json` before merging the spec PR:
 
 ```json
-{"id": "WI-1", "ac_ids": ["AC-F35-1", "AC-F35-2"], "no_scenario": ["AC-F35-1"]}
+{"id": "WI-1", "ac_ids": ["AC-F35-1", "AC-F35-2"], "no_scenario": ["AC-F35-1"], "no_scenario_reason": "README text only."}
 ```
 
-Say in the spec why an exempted AC cannot be tested; the reviewer of the spec PR is the only check on it.
+Say in `no_scenario_reason` why the exempted ACs cannot be tested; the reviewer of the spec PR is the only check on it.
+The acceptance report shows such an AC as `waived`, not as pass or FAIL, as long as it has no scenario (ADR-0030).
