@@ -1,0 +1,17 @@
+[
+  {
+    "id": "WI-1",
+    "title": "POST /readings is idempotent on (meterId, takenAt): 201 for a new reading, 200 with the stored reading for an equal kwh, 409 /problems/reading-conflict for a different kwh; atomic under concurrent posts; reusable after DELETE",
+    "ac_ids": ["AC-F119-1", "AC-F119-2", "AC-F119-3", "AC-F119-4", "AC-F119-5", "AC-F119-6", "AC-F119-7"],
+    "paths": [
+      "app/src/main/java/com/example/meter/ReadingController.java",
+      "app/src/main/java/com/example/meter/ReadingConflictException.java",
+      "app/src/main/java/com/example/meter/MeterProblemHandler.java",
+      "app/src/test/java/com/example/meter/IdempotentReadingTest.java",
+      "app/src/test/java/com/example/meter/ReadingCountTest.java",
+      "app/src/test/java/com/example/meter/ReadingRangePageTest.java",
+      "README.md"
+    ],
+    "depends_on": []
+  }
+]
