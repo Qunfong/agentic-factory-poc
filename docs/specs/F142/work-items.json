@@ -1,0 +1,30 @@
+[
+  {
+    "id": "WI-1",
+    "title": "Input bounds: kwh at most 12 integer digits and 6 decimals (overflow-safe), id/meterId at most 64 characters, takenAt within 0000-01-01T00:00:00Z..9999-12-31T23:59:59Z; violations return 400 validation-failed naming the field",
+    "ac_ids": ["AC-F142-1", "AC-F142-2", "AC-F142-3", "AC-F142-4"],
+    "paths": [
+      "app/src/main/java/com/example/meter/ReadingController.java",
+      "app/src/main/java/com/example/meter/MeterController.java",
+      "app/src/main/java/com/example/meter/WithinCalendarRange.java",
+      "app/src/main/java/com/example/meter/WithinCalendarRangeValidator.java",
+      "app/src/test/java/com/example/meter/InputBoundsTest.java",
+      "README.md"
+    ],
+    "depends_on": []
+  },
+  {
+    "id": "WI-2",
+    "title": "Store limits: at most meter.limits.max-meters meters (default 1000) and meter.limits.max-readings readings (default 10000); a new item beyond the limit returns 507 /problems/store-full, existing 409/200 outcomes and DELETE unchanged, limit holds under concurrency",
+    "ac_ids": ["AC-F142-5", "AC-F142-6"],
+    "paths": [
+      "app/src/main/java/com/example/meter/MeterService.java",
+      "app/src/main/java/com/example/meter/ReadingController.java",
+      "app/src/main/java/com/example/meter/StoreFullException.java",
+      "app/src/main/java/com/example/meter/MeterProblemHandler.java",
+      "app/src/test/java/com/example/meter/StoreLimitsTest.java",
+      "README.md"
+    ],
+    "depends_on": ["WI-1"]
+  }
+]
