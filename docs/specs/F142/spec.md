@@ -24,7 +24,7 @@ The operator needs hard bounds on each input and on the reading store.
   - How the numeric and instant bounds are checked. `@Digits` has an `int` overflow for `1e2147483647`. See [proposed-bounded-input-constraints](../../adr/proposed-bounded-input-constraints.md).
   - Where the store cap lives and how it orders against idempotency. See [proposed-reading-store-cap](../../adr/proposed-reading-store-cap.md).
 - No `app/pom.xml` change, no migration, no red-tier path.
-- **Protected change needed:** one existing test, `DailyConsumptionTest` (AC-F115-1), must be edited. See Open question 1.
+- **Protected change needed:** one existing test, `DailyConsumptionTest` (daily sums, F115), must be edited. See Open question 1.
 
 ## Data shape
 
@@ -174,7 +174,7 @@ Also out of scope: length limits on path and query parameters (`GET /meters/{id}
 
 ## Open questions
 
-1. **AC-F142-1 conflicts with AC-F115-1 (protected change).** The existing test `DailyConsumptionTest.ac_f115_1_returns_inclusive_ascending_daily_sums_without_rounding` posts `kwh` `1.2000000000000000001` (19 decimal places) and expects the sum `3.5400000000000000001`. Under AC-F142-1 that post returns 400, and the test fails. The plan asks for permission to change the values to `1.200001` and `3.540001`, which still proves "no rounding" within 6 decimal places. A hidden scenario for AC-F115-1 that uses more than 6 decimal places would fail in the same way. The tech lead needs to check and update it in the acceptance repo. The builder must not edit the test until this is approved.
+1. **AC-F142-1 conflicts with the F115 daily-sum criterion (protected change).** The existing test `DailyConsumptionTest.ac_f115_1_returns_inclusive_ascending_daily_sums_without_rounding` posts `kwh` `1.2000000000000000001` (19 decimal places) and expects the sum `3.5400000000000000001`. Under AC-F142-1 that post returns 400, and the test fails. The plan asks for permission to change the values to `1.200001` and `3.540001`, which still proves "no rounding" within 6 decimal places. A hidden scenario for the F115 daily sums that uses more than 6 decimal places would fail in the same way. The tech lead needs to check and update it in the acceptance repo. The builder must not edit the test until this is approved.
 2. **Do trailing zeros count as decimal places?** The spec counts the literal scale, so `1.5000000` (7 places) is rejected. That keeps `toPlainString` within 12 + 1 + 6 characters. The other reading strips trailing zeros first (`1.5000000` accepted, `0E-7` accepted). Please confirm the literal reading.
 3. **What is a "character" for the 64 limit?** The spec uses `String.length()` (UTF-16 code units, the same as `@Size`), so 64 emoji (128 code units) are rejected. Counting code points would accept them. ASCII ids behave the same either way.
 4. **`takenAt` forms that Jackson cannot parse.** Year 10000 written without a sign (`10000-01-01T00:00:00Z`), and epoch-second numbers outside the `Instant` range, fail in Jackson. They get 400 `/problems/malformed-request` without a `takenAt` field error. AC-F142-4 asks for `validation-failed` naming `takenAt` only for values that parse. If the hidden scenarios send unparseable out-of-range forms and expect `validation-failed`, `MeterProblemHandler` needs a mapping from an `InvalidFormatException` on `takenAt` to a field error. That is a broader change, so please say if it is wanted.
