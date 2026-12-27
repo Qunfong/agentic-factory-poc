@@ -8,7 +8,7 @@ belongs to the tag that selected it. All Maven and scenario output goes to L, wh
 or uploaded: the public log carries only `AC-F1-3: pass|FAIL` lines and counts. It exits 1 unless
 every AC in scope has at least one scenario and all of them passed, except that a
 waived:<AC ID> entry without a scenario is reported as waived and does not count (ADR-0030). Apart from that exit code it
-writes gate=pass to O when every AC in --gate passed, else gate=fail (ADR-0022).
+writes gate=pass to O when every AC in --gate passed or was waived, else gate=fail (ADR-0022, ADR-0030).
 """
 import argparse, dataclasses, enum, pathlib, shutil, subprocess, sys, time, urllib.request
 import xml.etree.ElementTree as ET
@@ -93,7 +93,7 @@ def report(verdicts):
 
 
 def gate_passes(verdicts, gated):
-    return all(verdicts.get(ac) is Verdict.PASS for ac in gated)
+    return all(verdicts.get(ac) in (Verdict.PASS, Verdict.WAIVED) for ac in gated)
 
 
 class Maven:

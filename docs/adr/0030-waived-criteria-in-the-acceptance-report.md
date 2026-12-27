@@ -17,6 +17,8 @@ and AC-F60-1 needs a class-level constraint that the service does not have.
   `scope` output. `40-verify.yml` passes that string to `acceptance_run.py` unchanged.
 - A waived AC without a scenario is printed as `waived`, counted in the summary, and does not fail the job.
 - The waiver covers only a missing scenario. A listed AC whose scenario exists runs as usual and can FAIL.
+- The work-item gate (ADR-0022) holds every AC of the work item. A waived AC satisfies it only while it has no
+  scenario, so a failing scenario always fails the gate.
 - An AC that is not listed and has no scenario still fails.
 
 ## Alternatives considered

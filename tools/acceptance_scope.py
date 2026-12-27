@@ -5,7 +5,7 @@ Scope by head branch (brief 007, ANSWERS Q4):
   spec/F<n>   no scenarios; docs/specs/F<n>/ on the head must declare unique, well-formed AC IDs
   other       the ACs of every merged work item (regression)
 
-A wi PR also gets a gate: its own ACs minus the ones its base spec lists under "no_scenario".
+A wi PR also gets a gate: all of its own ACs.
 Those must pass before the PR may merge; the rest of the scope only reports (ADR-0022).
 
 Inputs are read only from places the PR cannot change:
@@ -182,8 +182,8 @@ def scope(target, work_items, titles, merged):
     return sorted(acs)
 
 
-def gate(target, work_items, titles, exempt):
-    return sorted(set(acs_of(target.issue, titles, work_items)) - exempt)
+def gate(target, work_items, titles):
+    return sorted(set(acs_of(target.issue, titles, work_items)))
 
 
 def scope_token(ac, exempt):
@@ -222,7 +222,7 @@ def main(argv=None):
         acs = scope(target, work_items, titles, merged)
         exempt = load_exemptions(a.base_specs)
         tokens = " ".join(scope_token(ac, exempt) for ac in acs)
-        gated = gate(target, work_items, titles, exempt) if isinstance(target, WorkItemPR) else None
+        gated = gate(target, work_items, titles) if isinstance(target, WorkItemPR) else None
     except (ScopeError, OSError, ValueError, KeyError, TypeError) as e:
         print(f"::error::acceptance scope: {e}", file=sys.stderr)
         return 1
