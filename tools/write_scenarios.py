@@ -19,8 +19,8 @@ FACTORY_REPO = "Qunfong/agentic-factory-poc"
 PACKAGE = "com.example.acceptance"
 TIMEOUT_S = 300
 APP_PROPERTY = 'System.getProperty("app.url"'
-ALLOWED_IMPORT = re.compile(r"(static\s+)?(java\.net\.|java\.util\.(?!logging)|java\.time\.|org\.junit\.jupiter\.)")
-ALLOWED_QUALIFIED = re.compile(r"java\.(net|util(?!\.logging)|time|lang(?!\.reflect|\.Process))\.")
+ALLOWED_IMPORT = re.compile(r"(static\s+)?(java\.net\.|java\.util\.(?!logging)|java\.time\.|java\.math\.|org\.junit\.jupiter\.)")
+ALLOWED_QUALIFIED = re.compile(r"java\.(net|util(?!\.logging)|time|math|lang(?!\.reflect|\.Process))\.")
 STRING_OR_COMMENT = re.compile(r'''("(?:\\.|[^"\\\n])*")|//[^\n]*|/\*.*?\*/''', re.S)
 FORBIDDEN = (r"\bjava\.(io|nio|lang\.reflect)\b", r"\b(ProcessBuilder|Runtime|ClassLoader|MethodHandles)\b",
              r"\bClass\.forName\b", r"\bjavax?\.(script|management)\b", r"\b(sun|jdk)\.\w+\.", r"\\u",
@@ -30,7 +30,8 @@ SYSTEM = """You write black-box acceptance tests for a running HTTP service, fro
 You have not seen the implementation. A test must fail when the behaviour is missing or done the trivial way.
 
 Answer with exactly one ```java block holding one compilable file:
-- package {package}; class {name}; JUnit 5; imports only from java.net, java.util, java.time and org.junit.jupiter.
+- package {package}; class {name}; JUnit 5; imports only from java.net, java.util, java.time, java.math and org.junit.jupiter.
+- Plain ASCII source with no \\u escapes anywhere, comments included; a file that has one is refused.
 - Read the base URL with System.getProperty("app.url", "http://localhost:8080") and use java.net.http.HttpClient.
 - For every criterion one or more @Test methods, each with @Tag("<criterion ID>") and @DisplayName quoting it.
 - The application is shared and never reset: create your own data with random ids, and compare totals by difference.
