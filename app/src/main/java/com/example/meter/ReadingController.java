@@ -21,6 +21,7 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -30,8 +31,9 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 public class ReadingController {
 
-    public record Reading(@NotBlank String meterId, @NotNull Instant takenAt,
-                          @NotNull @DecimalMin("0") BigDecimal kwh) {}
+    public record Reading(@NotBlank @Size(max = 64, message = "must be at most 64 characters") String meterId,
+                          @NotNull @TakenAtBounds Instant takenAt,
+                          @NotNull @DecimalMin("0") @KwhBounds BigDecimal kwh) {}
 
     /** Number of stored readings, of all meters or of one meter; never negative. */
     public record ReadingCount(long count) {}
