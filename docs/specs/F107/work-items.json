@@ -1,0 +1,15 @@
+[
+  {
+    "id": "WI-1",
+    "title": "GET /readings/latest?meterId= returns the meter's reading with the most recent takenAt (404 reading-not-found if none, 404 meter-not-found if unregistered, 400 without meterId)",
+    "ac_ids": ["AC-F107-1", "AC-F107-2", "AC-F107-3", "AC-F107-4"],
+    "paths": [
+      "app/src/main/java/com/example/meter/ReadingController.java",
+      "app/src/main/java/com/example/meter/ReadingNotFoundException.java",
+      "app/src/main/java/com/example/meter/MeterProblemHandler.java",
+      "app/src/test/java/com/example/meter/LatestReadingTest.java",
+      "README.md"
+    ],
+    "depends_on": []
+  }
+]
