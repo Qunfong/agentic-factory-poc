@@ -76,3 +76,7 @@ go quiet.
 The first work-item PR actually auto-merges after the ruleset change - confirm it did not need a
 second push to un-stick a BEHIND branch, and that squash + delete-branch behaves the same via the
 App token as it did via Qun's own admin-bypass clicks.
+
+## Note, 2026-12-27
+
+`55-merge.yml` no longer exists: `tools/review.py` decides and the `merge` job of `50-review.yml` calls `publish.yml`. The bypass actor is on the ruleset. No merged pull request has the App as merger yet.
