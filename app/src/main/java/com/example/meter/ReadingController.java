@@ -10,6 +10,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.format.ResolverStyle;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -43,12 +44,15 @@ public class ReadingController {
     /** Consumption of one meter on one UTC date; kwh is the sum of that date's readings, 0 if none. */
     public record DailyConsumption(LocalDate date, BigDecimal kwh) {}
 
-    /** Health of one registered meter; statuses is exactly ["OK"] or ["SILENT"] in this feature. */
+    /** Health of one registered meter; statuses is ["OK"] or a non-empty subset of ["SILENT", "SPIKE"] in that order. */
     public record MeterHealth(String meterId, List<String> statuses) {}
 
     static final Duration SILENT_AFTER = Duration.ofHours(24);
     static final String STATUS_OK = "OK";
     static final String STATUS_SILENT = "SILENT";
+    static final String STATUS_SPIKE = "SPIKE";
+    static final int SPIKE_WINDOW = 10;                              // readings before the latest
+    static final BigDecimal SPIKE_FACTOR = BigDecimal.valueOf(3);    // latest > 3 x mean
 
     static final int MAX_RANGE_DATES = 31;
     // strict yyyy-MM-dd; STRICT rejects 2026-02-30, the pattern rejects 2026-1-5, offsets and times
@@ -137,15 +141,48 @@ public class ReadingController {
     @GetMapping("/meters/health")
     public List<MeterHealth> health() {
         Instant now = Instant.now(); // one "now" for every meter in this response
-        Map<String, Instant> latest = new HashMap<>();
+        Map<String, List<Reading>> byMeter = new HashMap<>();
         for (Reading r : readings) { // snapshot iterator: consistent under concurrent writes
             if (!r.takenAt().isAfter(now)) {
-                latest.merge(r.meterId(), r.takenAt(), (a, b) -> a.isAfter(b) ? a : b);
+                byMeter.computeIfAbsent(r.meterId(), k -> new ArrayList<>()).add(r);
             }
         }
         return meters.findAll().stream()
-                .map(m -> new MeterHealth(m.id(), List.of(status(latest.get(m.id()), now))))
+                .map(m -> {
+                    List<Reading> own = byMeter.getOrDefault(m.id(), List.of()).stream()
+                            .sorted(Comparator.comparing(Reading::takenAt).reversed())
+                            .toList();
+                    Reading latest = own.isEmpty() ? null : own.get(0);
+                    List<BigDecimal> before = own.stream().skip(1).limit(SPIKE_WINDOW).map(Reading::kwh).toList();
+                    return new MeterHealth(m.id(), statuses(latest == null ? null : latest.takenAt(), now,
+                            spike(latest == null ? null : latest.kwh(), before)));
+                })
                 .toList();
+    }
+
+    /**
+     * True iff before.size() >= SPIKE_WINDOW and latest x SPIKE_WINDOW > SPIKE_FACTOR x sum(first SPIKE_WINDOW of before).
+     * before holds the readings immediately before the latest, newest first. latest null -> false.
+     */
+    static boolean spike(BigDecimal latest, List<BigDecimal> before) {
+        if (latest == null || before.size() < SPIKE_WINDOW) {
+            return false;
+        }
+        BigDecimal sum = before.stream().limit(SPIKE_WINDOW).reduce(BigDecimal.ZERO, BigDecimal::add);
+        // exact comparison without division: latest > FACTOR x mean  <=>  latest x WINDOW > FACTOR x sum
+        return latest.multiply(BigDecimal.valueOf(SPIKE_WINDOW)).compareTo(SPIKE_FACTOR.multiply(sum)) > 0;
+    }
+
+    /** ["OK"] when neither applies; else ["SILENT"], ["SPIKE"] or ["SILENT", "SPIKE"], in that order. */
+    static List<String> statuses(Instant latestNotAfterNow, Instant now, boolean spike) {
+        List<String> result = new ArrayList<>(2);
+        if (STATUS_SILENT.equals(status(latestNotAfterNow, now))) {
+            result.add(STATUS_SILENT);
+        }
+        if (spike) {
+            result.add(STATUS_SPIKE);
+        }
+        return result.isEmpty() ? List.of(STATUS_OK) : List.copyOf(result);
     }
 
     /** SILENT if latest is null or more than SILENT_AFTER before now; otherwise OK. */
