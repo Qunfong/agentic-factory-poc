@@ -23,12 +23,12 @@ The intent gate also requires a login listed in the `GATE_ROLES` variable. An ou
 ## What agents can reach
 
 - The content of the repository, and the issue and pull request text they are given. That text is untrusted input to a model.
-- A runner with network access on which they compile and run code, including code they wrote.
-- A model credential in the same job. Model keys are repository secrets.
+- A model credential in the job they run in. Model keys are repository secrets ([ADR-0028](docs/adr/0028-model-keys-stay-repository-secrets.md)).
+- Maven, only inside a container without network. Agents get no other shell ([ADR-0025](docs/adr/0025-model-written-maven-runs-in-a-sandbox.md)). The sandbox covers the code Maven runs, not the agent process itself, which has network access.
 
 Agent jobs do not push or merge. They hand over a patch, and a separate publish job checks the changed paths and writes to GitHub.
 
-The model may be misled by its input, and path guards and tool lists do not fully contain code that runs. So:
+The model may be misled by its input, and the sandbox, path guards and tool lists are not a guarantee. So:
 
 - use keys made for this repository only, with a spending limit, and revoke them if in doubt;
 - give write access only to people you would give those keys;

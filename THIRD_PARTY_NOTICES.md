@@ -28,4 +28,5 @@ These are not redistributed here. The factory downloads or calls them when it ru
 | Claude Code and the model APIs (Anthropic, Azure AI) | agents and reviewers | the provider's commercial terms |
 | GitHub Actions `actions/*` and `docker/login-action` | workflows | MIT and Apache-2.0 |
 | Spring Boot, ArchUnit and other Maven dependencies (`app/pom.xml`) | the sample service and its tests | mostly Apache-2.0; JUnit is EPL-2.0 |
-| `eclipse-temurin` base image (`app/Dockerfile`) | running the sample service | GPL-2.0 with Classpath Exception, plus the image's OS packages |
+| `maven` container image (`tools/sandbox_mvn.py`, `app/Dockerfile.vercel`) | building and testing model-written code, building the demo | Apache-2.0 for Maven, on an `eclipse-temurin` image |
+| `eclipse-temurin` base image (`app/Dockerfile`, `app/Dockerfile.vercel`) | running the sample service | GPL-2.0 with Classpath Exception, plus the image's OS packages |

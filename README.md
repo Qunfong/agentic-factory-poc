@@ -1,17 +1,69 @@
-# Agentic factory POC: feature to production
+# Agentic factory: feature to production
 
-A proof of concept of a software factory on GitHub Actions. You describe a feature in a GitHub issue; AI agents write the spec, the tests and the code; scripts gate every step; a person decides what is merged and what goes to production. It follows the *Agentic Software Factory – Logical Reference Architecture*. The code it builds is a deliberately small Spring Boot service (`app/`, meter readings).
+You describe a feature in a GitHub issue, and AI agents on GitHub Actions write its spec, tests and code. Scripts gate every step, acceptance scenarios that the building agents cannot read check the result, and a person approves the plan and the production release.
 
-## What happens to one feature
+**Status: proof of concept.** One maintainer, one small demo service (`app/`, meter readings), no real deployment yet. See [what is proven and what is not](#what-is-proven-and-what-is-not).
 
-1. You open a feature issue and label it `gate:intent-approved`.
-2. An agent opens a pull request with a spec, a plan and work items. Merging it approves the plan.
-3. Per work item, a tester from one model family writes failing tests and a builder from another makes them pass.
-4. The pull request is built, scanned and checked against hidden acceptance scenarios that the agents are not given.
-5. Reviewers from three other model families comment on it.
-6. It is merged, deployed to staging, and waits for a person to approve production.
+```mermaid
+flowchart LR
+  I([Feature issue]) -->|person labels| S[Spec PR]
+  S -->|person merges| T[Tester<br/>OpenAI]
+  T --> B[Builder<br/>Claude]
+  B --> V{Verify<br/>build, static,<br/>sealed scenarios}
+  V -->|build or static red<br/>max 2 rounds| T
+  V -->|green| R[Review<br/>3 model families]
+  R --> M([Merge])
+  M --> P([Production<br/>person approves])
+```
 
-[The flow in detail](docs/design/factory-flow.md) · [decisions](docs/adr/index.md) · [security](SECURITY.md)
+A person merges, except that a cleanly reviewed pull request outside the red risk tier may merge by itself. Every stage, trust boundary and design step: [factory architecture](docs/design/factory-flow.md).
+
+![The meter overview page of the demo service: six made-up meters with their type, unit and last reading](docs/images/meter-overview.png)
+
+*The demo service's overview page, built by the factory ([PR 131](https://github.com/Qunfong/agentic-factory-poc/pull/131)). The data is made up.*
+
+## What is proven and what is not
+
+State on 2026-12-27.
+
+| Proven | Evidence |
+| --- | --- |
+| Agents wrote 16 work-item pull requests that were merged; 9 without a commit by a person, 7 needed one | [merged PRs by the factory bot](https://github.com/Qunfong/agentic-factory-poc/pulls?q=is%3Apr+is%3Amerged+author%3Aapp%2Fagentic-factory-bot-qunfong) |
+| A feature goes from label to spec PR in about 3 to 4 minutes, and from spec merge to verified PR in about 6 to 9 | [measured runs](collab/measure/README.md) |
+| Sealed scenarios run against the built app and block a work-item PR whose own criteria have no passing scenario | [ADR-0022](docs/adr/0022-scenario-gate-for-new-work.md), [measured runs](collab/measure/README.md) |
+| AI review raised problems that the other checks passed | [measured runs](collab/measure/README.md) |
+| A design idea became a design doc and then draft feature issues | [design D68](https://github.com/Qunfong/agentic-factory-poc/pull/69), [issue 70](https://github.com/Qunfong/agentic-factory-poc/issues/70) |
+| A maintainer's review comment started a fix round | [PR 92](https://github.com/Qunfong/agentic-factory-poc/pull/92) |
+
+| Not yet | State |
+| --- | --- |
+| Real deployment | The release builds an image and asks for approval; the staging and production steps only print a line |
+| Proof that sealed scenarios catch what tests and AI review miss | Not measured; the experiment is in the [product plan](docs/product/plan.md) |
+| Regression gate | Some older criteria have no scenario, so the `acceptance` job can be red without blocking |
+| Auto-merge and the automatic fix round | Built; no merge by the bot yet, and no recorded run that turned a red PR green |
+| Cost control | No spend cap, no kill switch, no cost record per run |
+| Separation of duties | One person holds every human role |
+| Use on another repository | Never tried |
+
+The full list of weak points: [architecture review](docs/review/2026-12-27-architecture-review.md).
+
+## Try it
+
+**The demo service**, with Java 21 and Maven. Data lives in memory, and the page is empty until you register a meter (examples under [HTTP API](#http-api)):
+
+```bash
+mvn -f app/pom.xml spring-boot:run
+```
+
+Then open <http://localhost:8080/overview.html>.
+
+**The factory's own checks**, with Python 3 and no model keys:
+
+```bash
+python tools/run_tests.py
+```
+
+**The factory on your own repository** needs a GitHub App, a second private repository and paid model accounts: see [one-time setup](#one-time-setup-github). Read [before you run it](#before-you-run-it) first.
 
 ## Before you run it
 
@@ -19,11 +71,22 @@ This is a proof of concept, not a product, and it comes without warranty or supp
 
 - **Bring your own model keys. You pay.** Every run calls paid models on your accounts: a Claude subscription token and Azure AI deployments. Nothing here caps your spend. Set budgets with your providers, and check that their terms allow use from CI.
 - **Your code goes to the model providers.** Specs, issues, source code and diffs are sent to Anthropic and to the models you deploy in Azure AI.
-- **Do not run it on a repository with real secrets or real data.** Agents act on issue and comment text, and run code they wrote on a runner with network access, in jobs that hold a model credential. Use a repository you can afford to lose, with keys made for it that you can revoke.
+- **Do not run it on a repository with real secrets or real data.** Agents act on issue and comment text in jobs that hold a model credential. The code they write runs in a sandbox without network, which is one control, not a guarantee. Use a repository you can afford to lose, with keys made for it that you can revoke.
 
 ## What you need
 
 A GitHub repository (public on a Free plan, because of the rulesets), a factory-bot GitHub App, the model accounts above, a second private repository for the acceptance scenarios, and locally Java 21, Maven, Python 3 and the `gh` CLI. Fork or copy the repository, replace the owner in `.github/CODEOWNERS` with your own login or team, and follow [One-time setup](#one-time-setup-github).
+
+## Documentation
+
+- [Factory architecture](docs/design/factory-flow.md): flow, trust boundaries, stages, models
+- [Decisions (ADRs)](docs/adr/index.md)
+- [Architecture review](docs/review/2026-12-27-architecture-review.md)
+- [Learnings](docs/design/learnings.md): what broke and what changed because of it
+- [Product plan](docs/product/plan.md) (draft)
+- [Security](SECURITY.md)
+- [Demo deploy on Vercel](docs/deploy-vercel.md)
+- [Contributing and licence](#contributing-and-licence): AGPL-3.0-only
 
 ## HTTP API
 
@@ -31,10 +94,15 @@ Run the meter service with `mvn -f app/pom.xml spring-boot:run`. It listens on `
 
 | Endpoint | Success | Errors |
 | --- | --- | --- |
-| `POST /meters` | 201 Created, body `{"id", "type", "unit"}` | 400: `id` blank or missing, `type` missing or unknown (`electricity`, `solar`, `ev_charger`, `gas`, `battery`, `transformer`; case-sensitive), or unreadable JSON. 409: `id` already registered (`/problems/meter-already-registered`) |
+| `POST /meters` | 201 Created, body `{"id", "type", "unit"}` | 400: `id` blank, missing or longer than 64 characters, `type` missing or unknown (`electricity`, `solar`, `ev_charger`, `gas`, `battery`, `transformer`; case-sensitive), or unreadable JSON. 409: `id` already registered (`/problems/meter-already-registered`) |
 | `GET /meters` | 200 OK, JSON array of `{"id", "type", "unit"}` ordered by `id` (empty if none) | none specific |
-| `POST /readings` | 201 Created, body echoes the reading | 400: `meterId` blank or missing, `takenAt` missing or not an ISO-8601 instant, `kwh` missing or negative, or unreadable JSON |
-| `GET /readings?meterId={id}` | 200 OK, JSON array of readings (empty if none) | 400: `meterId` parameter missing |
+| `POST /readings` | 201 Created, body echoes the reading; 200 OK with the stored reading when `meterId`, `takenAt` and `kwh` match one | 400: `meterId` blank, missing or longer than 64 characters, `takenAt` missing, not an ISO-8601 instant or outside `0000-01-01T00:00:00Z`..`9999-12-31T23:59:59Z`, `kwh` missing, negative, or with more than 12 integer digits or 30 decimal places, or unreadable JSON. 404: meter not registered (`/problems/meter-not-found`). 409: same meter and time with another `kwh` (`/problems/reading-conflict`) |
+| `GET /meters/{id}` | 200 OK, `{"id", "type", "unit"}` | 404: meter not registered |
+| `GET /readings?meterId={id}` | 200 OK, JSON array ordered by `takenAt` (empty if none). Optional `from`, `to` (instants, inclusive), `page` (from 0), `size` (1 to 100, default 20). Without `meterId`: all meters | 400: invalid `from`, `to`, `page` or `size` |
+| `GET /readings/latest?meterId={id}` | 200 OK, the newest reading | 400: `meterId` missing. 404: meter not registered, or no reading (`/problems/reading-not-found`) |
+| `GET /meters/{id}/consumption?from={date}&to={date}` | 200 OK, `[{"date", "kwh"}]`, one entry per UTC date | 400: date missing or not `YYYY-MM-DD`, `from` after `to`, or more than 31 dates. 404: meter not registered |
+| `GET /readings/export` | 200 OK, all readings as CSV (`meterId,timestamp,value`) | none specific |
+| `GET /overview.html` | 200 OK, read-only overview page | none specific |
 | `GET /readings/count` | 200 OK, `{"count": n}` | none specific |
 | `GET /readings/count?meterId={id}` | 200 OK, `{"count": n}` for that meter (0 if none) | 404: meter not registered (`/problems/meter-not-found`) |
 | `DELETE /readings?meterId={id}` | 204 No Content, also when the meter has no readings | 400: `meterId` parameter missing |
@@ -54,6 +122,8 @@ curl -i -X POST http://localhost:8080/readings \
   -H 'Content-Type: application/json' \
   -d '{"meterId": "m-1", "takenAt": "2026-01-01T00:00:00Z", "kwh": 12.5}'
 ```
+
+Diagram, trust boundaries and stages: [factory architecture](docs/design/factory-flow.md).
 
 ## Flow
 
@@ -147,6 +217,10 @@ tools/prepublish_check.sh --deny-list ~/private/deny-list.txt --repo path/to/clo
 
 - **Local (devcontainer or your machine with Claude Code):** write and test skills, prompts and charters; run one builder by hand on a branch.
 - **Cloud (GitHub Actions):** every factory run. Only there do you get ephemeral runners, scoped secrets per job, run records and required checks.
+
+## Demo deploy
+
+For a free public demo outside the release gate, see [docs/deploy-vercel.md](docs/deploy-vercel.md).
 
 ## POC shortcuts (fix before production)
 
