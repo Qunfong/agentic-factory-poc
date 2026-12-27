@@ -3,6 +3,7 @@ package com.example.meter;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -11,7 +12,8 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/meters")
 public class MeterController {
 
-    public record RegisterMeterRequest(@NotBlank String id, @NotNull MeterType type) {}
+    public record RegisterMeterRequest(@NotBlank @Size(max = 64, message = "must be at most 64 characters") String id,
+                                       @NotNull MeterType type) {}
 
     public record MeterResponse(String id, MeterType type, String unit) {
         static MeterResponse from(Meter meter) {

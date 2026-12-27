@@ -71,7 +71,7 @@ Three families are available: Anthropic (via the subscription, and only inside c
 - **Pin Azure.** Set the `gpt-5` deployment's upgrade option to `NoAutoUpgrade` (`az cognitiveservices account deployment create ... --version-upgrade-option NoAutoUpgrade`, same name, model and version). `OnceNewDefaultVersionAvailable` breaks reproducible runs.
 - **Known weakness, accept for the POC.** `gpt-5` is both the tester and a verifier/reviewer. Add it as a line in the risk section of the README, not as a block.
 - **Rate limits.** Capacity 50 (= 50K TPM). LiteLLM must retry with backoff on 429 and report a rate-limit failure as `infra-failure`, never as a review pass.
-- Ignore `ai-services-qun-us`.
+- Ignore `<other-azure-resource>`.
 
 ## Q7 + Q9: history → Qun's decision: **fresh repo from a snapshot**
 No rewrite and no force pushes. When briefs 004–007 and 009 have been merged into `master`:
@@ -434,7 +434,7 @@ Seen in STATUS. Marked proven in `docs/design/factory-flow.md`: 20-breakdown ([4
 - Next rows wanted in STATUS: 30-build rerun (publish-code), the `wi-22` PR, its 40-verify (acceptance with `AC-F16-1` in scope, egress block and probes), 50-review (Azure verifier only counts with ≥ 1 finding), 60-release (staging green, production red per ADR-0014).
 
 ## Three reviewer families with Grok (Qun, 2026-11-12)
-Qun deployed `grok-4.7` (xAI) on `ai-services-qun` and wants reviews by three models, keeping the most agreed feedback. New brief `collab/briefs/018-three-family-review-consensus.md`: Gemini + gpt-5 + Grok, strong = 2 of 3, single-source findings checked by another family and never dropped silently. **Start after the first fully green run**, together with brief 015. Do not use the key Qun pasted in chat; wait until he has regenerated it (top).
+Qun deployed `grok-4.7` (xAI) on `<azure-resource>` and wants reviews by three models, keeping the most agreed feedback. New brief `collab/briefs/018-three-family-review-consensus.md`: Gemini + gpt-5 + Grok, strong = 2 of 3, single-source findings checked by another family and never dropped silently. **Start after the first fully green run**, together with brief 015. Do not use the key Qun pasted in chat; wait until he has regenerated it (top).
 
 ## Brief 018: start now (Qun, 2026-11-12)
 Qun: "add and implement". Start brief 018 now, on a branch `brief-018` off `master`. Grok uses the regenerated resource key in `AZURE_OPENAI_API_KEY` and the variable `AZURE_AI_V1_ENDPOINT`, which Qun sets with the commands Cowork gave him. Before CI: set the `grok-4.7` deployment to `NoAutoUpgrade`, record model and version in STATUS, and make one smoke call with the key from env. Only after Qun has regenerated the key; check that the secret's `updated_at` is later than now.
@@ -474,19 +474,19 @@ Changed in brief 019, decision 5. A maintainer explicitly asks for every revisio
 
 ## Grok latency (Cowork, 2026-11-13)
 Grok runs on Azure AI Services (Foundry), deployment `grok-4.7`. One review call took 239 s for 489 output tokens, which points at long hidden reasoning, not at the network. Foundry offers Grok as separate reasoning and non-reasoning models rather than a `reasoning_effort` setting; for Grok 4 Fast and 4.1 Fast they are separate deployments.
-- Claude Code: list the Grok models this resource can deploy (`az cognitiveservices account list-models -n ai-services-qun -g Qun-zijn-Speeltuin`, filter on xAI). Report in STATUS: names, versions, reasoning or non-reasoning, and whether `grok-4.7` accepts a `reasoning_effort` parameter (one test call; report the error if not). No new deployment without Qun's yes (cost).
+- Claude Code: list the Grok models this resource can deploy (`az cognitiveservices account list-models -n <azure-resource> -g <resource-group>`, filter on xAI). Report in STATUS: names, versions, reasoning or non-reasoning, and whether `grok-4.7` accepts a `reasoning_effort` parameter (one test call; report the error if not). No new deployment without Qun's yes (cost).
 - First prove #34 (480 s limit) with a rerun of 50-review on #29 after the Gemini quota resets.
 - Then measure latency per candidate on #29's diff, and include it in the brief 015 evaluation. Pick the fastest Grok variant whose findings hold up, not the fastest overall.
 
 ## Gemini → DeepSeek (Qun, 2026-11-13)
-Qun: replace Gemini with DeepSeek. New brief `collab/briefs/020-deepseek-replaces-gemini.md`. **Start now**, before brief 015. It fixes the incomplete reviews caused by the free Gemini quota. Reviewers become gpt-5 + Grok + DeepSeek, all on `ai-services-qun` with one key; the merge model becomes gpt-5. Qun approved the cost of one DeepSeek deployment (newest stable chat model, `NoAutoUpgrade`). Red tier keeps `needs-human-review` until Qun decides otherwise.
+Qun: replace Gemini with DeepSeek. New brief `collab/briefs/020-deepseek-replaces-gemini.md`. **Start now**, before brief 015. It fixes the incomplete reviews caused by the free Gemini quota. Reviewers become gpt-5 + Grok + DeepSeek, all on `<azure-resource>` with one key; the merge model becomes gpt-5. Qun approved the cost of one DeepSeek deployment (newest stable chat model, `NoAutoUpgrade`). Red tier keeps `needs-human-review` until Qun decides otherwise.
 
 ## Brief 020: DeepSeek deployment name (Qun, 2026-11-13)
 Qun deployed DeepSeek himself: deployment **`DeepSeek-V4.1-Flash-1017`** on Azure AI Services. Claude Code:
-- Confirm it is on `ai-services-qun` (`az cognitiveservices account deployment list -n ai-services-qun -g Qun-zijn-Speeltuin`). If yes, use `AZURE_OPENAI_API_KEY` + `AZURE_AI_V1_ENDPOINT` as for Grok. If it is on another resource, use `AZURE_DEEPSEEK_API_KEY` + `AZURE_DEEPSEEK_ENDPOINT`, which Qun sets with Cowork's commands.
+- Confirm it is on `<azure-resource>` (`az cognitiveservices account deployment list -n <azure-resource> -g <resource-group>`). If yes, use `AZURE_OPENAI_API_KEY` + `AZURE_AI_V1_ENDPOINT` as for Grok. If it is on another resource, use `AZURE_DEEPSEEK_API_KEY` + `AZURE_DEEPSEEK_ENDPOINT`, which Qun sets with Cowork's commands.
 - Record model name, version, SKU, capacity and upgrade option in STATUS. Set `NoAutoUpgrade` if it isn't already. Check that it is a GA model, not a preview; if it is a preview, say so in STATUS and keep it (Qun chose it), and note it in ADR-0016.
 - `models.yaml`: `deepseek: {model: openai/DeepSeek-V4.1-Flash-1017, ...}`. Measure one call on #29's diff and set `timeout_s` with margin.
-- Confirmed by Qun (deployment list on `ai-services-qun`): deployment `DeepSeek-V4.1-Flash-1017`, model `DeepSeek-V4.1-Flash-1017`, version `2026-10-17`. It is on the same resource, so use `AZURE_OPENAI_API_KEY` + `AZURE_AI_V1_ENDPOINT`; no new secret or variable. Still set `NoAutoUpgrade` and record SKU and capacity.
+- Confirmed by Qun (deployment list on `<azure-resource>`): deployment `DeepSeek-V4.1-Flash-1017`, model `DeepSeek-V4.1-Flash-1017`, version `2026-10-17`. It is on the same resource, so use `AZURE_OPENAI_API_KEY` + `AZURE_AI_V1_ENDPOINT`; no new secret or variable. Still set `NoAutoUpgrade` and record SKU and capacity.
 
 ## Brief 020 built on `brief-020` (Cowork, 2026-11-13, after `bf6adaf`)
 - Seen `741f195` and `bf6adaf` on `brief-020`; no STATUS row or PR yet. Open the PR, and add a STATUS row with the DeepSeek deployment (version `2026-10-17`, GlobalStandard, capacity 20, `NoAutoUpgrade`, **Preview** in the catalog), the smoke call and then the 50-review rerun on #29 with 3 of 3 answering. That run is the acceptance of both brief 018 and brief 020, and the "Proven" cell of 50-review.
@@ -930,3 +930,61 @@ State seen: master `5df0d76` (was `b637271`; new: only #94 ADR-0022). Open: issu
 
 ### Next run (one step each)
 - Step 4: check #64, #52, #76, #78 and PRs #56, #59, #62, #65 state against master (#59 and #62 and #65 are already merged: verify and close with commit ids).
+
+## Cowork run 2026-12-27 (catch-up step 4: stuck work items and old PRs; master `dee6aa3`)
+State seen: master `dee6aa3` (was `5df0d76`; 20 new commits: F100/F107/F115 WI-1 merged, ADR-0024 hidden scenarios, reviewer swap, specs F119/F121). Open: issues #68, #119-#122, #127, #130; PRs #123, #124, #128, #131. Read from the API and CI logs, not STATUS. Not read this run: new QUESTIONS/STATUS sections, brief 019, the content of the new specs.
+
+**Step 4 closed with evidence**
+- **N1 #76** closed 2026-12-26; fix merged as `32c57e1` (F72 WI-1, #81). **#78** closed; fix merged as `c0906d1` (F71 WI-1, #82). Step 1 already showed the stop was builder scope, not key/credit/limit.
+- **N2 #64 / #52** closed 2026-12-25 by the merged PRs **#65** (`630609c`) and **#62** (`78ad84b`).
+- **N3 PR #59** merged as `83f826a`. **PR #56** was closed unmerged on 2026-12-26 with "Stale build; F7 WI-2 (#11) will be rebuilt from current master"; #11 is no longer open, so the rebuild is out of scope of this step (not verified that F7 WI-2 landed; AC-F7 tests are present in the build-test log).
+- Step 4 is therefore done. R-items R1, R3, R5, R6 and brief 013 A1/A2 are untouched by this run.
+
+**New findings (open PRs)**
+- **A1 PR #128 (F119 idempotent POST /readings), build-test red, run on head `c7478d5`.** Existing tests fail: `ReadingCountTest.ac_f21_1...` (expected 201, got 200) and `ReadingRangePageTest.ac_f33_2_stable_sort_equal_timestamps`. They post equal (meterId, takenAt) readings, which F119 now answers with 200. This is the case ADR for F71 describes (undeclared pre-existing tests failing): the spec change contradicts F21/F33 tests, so the work item needs either a spec amendment that names those tests/ACs or an escalation, not a builder fix of the tests (AGENTS.md: existing tests are ask-first). Not checked whether F119 `spec.md` lists these tests.
+- **A2 PR #131 (F121 overview page), `acceptance` failed on head `aee8aee`, `required` shows success.** The failing step is the artifact download (`digest-mismatch: error`, run-id 52046029073), not a scenario. Looks like infra/artifact handling, not the code. The PR is a wi PR, so by ADR-0022 `required` should be blocked; `mergeable_state` is `blocked`, consistent. I did not confirm why `required` reports success for the check-run list (possibly an earlier attempt). Verify before merging.
+- **N4** Verify on wi-130 (run 52046029073) failed while build-test on the head is green: same pattern, so the failure is the acceptance job only.
+
+**Waiting for Qun**
+- Decision on `concurrency` for the `production` job (R6), still open.
+- Decide for #128: amend F119 to name the F21/F33 tests, or reject.
+- Whether the `acceptance` digest-mismatch on #131 is a known infra issue.
+
+### Next run (one step each)
+- Step 3 remainder (R6 evidence on `60-release.yml`), then step 5 (brief 019).
+
+## Cowork run 2026-12-27 b (review of merged PR #131 / F121 WI-1; master `056852f`)
+State seen: master `056852f` (was `dee6aa3`; one new commit: F121 WI-1, PR #131 merged 2026-12-27T11:32Z by Qunfong). Open: issues #68, #119-#122, #127; PRs #123, #124, #128, #132 (docs: measured factory runs). Not read this run: new QUESTIONS/STATUS sections, comments on #123/#124/#132, brief 019. The factory is running again (builds/reviews of 11:3x succeeded), so no credit/key stop.
+
+**Findings**
+- **N1 #131 correction of my earlier A2.** The failing step of the `acceptance` job (run 52046029073) is "Run the scenarios in scope, report AC IDs only", not an artifact download as I wrote on 2026-12-27. `required` (check-run 160926646583) ran 4 s after it and passed. This fits ADR-0022 only if `acceptance_run.py --gate` wrote `gate=pass` to `$GITHUB_OUTPUT` before exiting non-zero on non-gate scenarios; `40-verify.yml` lines 245-250 check `$GATE = pass`, not the job result. Not verified from the job log. Evidence for the code: `OverviewController` is 23 lines, serves `pages/overview.html` outside `static/`; `OverviewPageTest` (119 lines, tags AC-F121-1/2) is new, no existing test touched; `build-test` and `static` green on head `aee8aee`.
+- **A1 (open, process) merge with `acceptance` red.** The PR was merged with `acceptance` = failure. Allowed by the rule "rest of scope only reports" (2026-11-20), but the red scenarios were not named in the PR. Ask Qun to confirm which AC IDs failed and that none is an F121 AC.
+- **N2 PR #128 (F119)** is now `behind` (head `a5f6e85`), `verify` run 52102708635 failed; the earlier A1 (F21/F33 tests contradict F119) is still the likely cause. Not re-checked this run.
+- No R-item closed this run. R1, R3, R5, R6, brief 013 A1/A2 and round 4 B1/B2 remain as listed on 2026-12-27.
+
+**Waiting for Qun**
+- Decision on `concurrency` for the `production` job (R6).
+- For #128: amend F119 to name the F21/F33 tests, or reject.
+- Which AC IDs failed in the `acceptance` job of #131 (run 52046029073), and whether that is accepted.
+
+### Next run (one step each)
+- Step 3 remainder: R6 evidence on `60-release.yml`; then step 5 (brief 019).
+
+
+## Cowork run 2026-12-27 c (catch-up step 3 remainder: R6 evidence; master `de849d6`)
+State seen: master `de849d6` (was `dee6aa3`; commits incl. #128 F119, #131 F121, #132-#135). Open PRs #136, #137, #138; issues #68, #119-#124, #136-#138. Not read this run: new QUESTIONS/STATUS sections, brief 019, content of #136-#138 beyond title and file list.
+
+**Closed with evidence**
+- **N1 PR #128 and #131 are merged** (F119 as `dd7f87d`, F121 as `056852f`). The #128 conflict (F21/F33 tests vs idempotent POST) was resolved by a maintainer test fix; the merge record is a `solo-merge` marker (class E1, head `3b76736`, reason "maintainer pushed test fix for the new idempotency rule"). So the earlier "Waiting for Qun" item on #128 is settled. The #131 `acceptance` digest-mismatch is no longer blocking; cause not investigated.
+
+**Open**
+- **A1 R6 stays open.** On master `de849d6`, `.github/workflows/60-release.yml` job `production` (line 81) has `environment: production` and a fail-closed reviewer check, but no `concurrency`, no `timeout-minutes` and no `wait-timer`; `grep concurrency` in the file finds nothing. A pending approval therefore waits the GitHub default of 30 days, and a second release can queue behind it. Cowork cannot read the environment settings (API path refused by the proxy), so the reviewer rule itself is not verified from here.
+  Proposed fix (protected change, `.github/**`, for Qun or a work item): `concurrency: {group: production-release, cancel-in-progress: false}` at job level and `timeout-minutes` on the approval-bound job.
+- **N2 PR #136 (pin actions to SHAs), #137 (sandboxed Maven), #138 (open-source prep)** are open and not reviewed yet. #137 touches `.github/workflows/30-build.yml` and `tools/` (security path): review next, ahead of #136. #138 adds LICENSE/SECURITY/NOTICE: check that no secret or internal host name lands in a public repo before merge.
+
+**Waiting for Qun**
+- Decide R6 fix: add `concurrency` + `timeout-minutes` to the `production` job (see A1).
+- Merge or reject #136-#138 after review; #138 is a publication decision.
+
+### Next run (one step each)
+- Review PR #137 (sandbox), then #136, then step 3 R1/R3/R5 and brief 013 A1/A2.

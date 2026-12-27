@@ -13,6 +13,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
@@ -20,6 +21,8 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -29,8 +32,9 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 public class ReadingController {
 
-    public record Reading(@NotBlank String meterId, @NotNull Instant takenAt,
-                          @NotNull @DecimalMin("0") BigDecimal kwh) {}
+    public record Reading(@NotBlank @Size(max = 64, message = "must be at most 64 characters") String meterId,
+                          @NotNull @TakenAtBounds Instant takenAt,
+                          @NotNull @DecimalMin("0") @KwhBounds BigDecimal kwh) {}
 
     /** Number of stored readings, of all meters or of one meter; never negative. */
     public record ReadingCount(long count) {}
@@ -48,18 +52,42 @@ public class ReadingController {
     static final MediaType TEXT_CSV_UTF8 = new MediaType("text", "csv", StandardCharsets.UTF_8);
 
     private final List<Reading> readings = new CopyOnWriteArrayList<>();
+    // guards every write to readings (POST and DELETE); reads use snapshot iterators without it
+    private final Object writeLock = new Object();
     private final MeterService meters;
+    private final int maxReadings;
 
-    public ReadingController(MeterService meters) {
+    static final String MAX_READINGS_PROPERTY = "meter.limits.max-readings";
+
+    public ReadingController(MeterService meters,
+                             @Value("${" + MAX_READINGS_PROPERTY + ":10000}") int maxReadings) {
+        if (maxReadings < 0) {
+            throw new IllegalArgumentException(MAX_READINGS_PROPERTY + " must not be negative: " + maxReadings);
+        }
         this.meters = meters;
+        this.maxReadings = maxReadings;
     }
 
     @PostMapping("/readings")
-    @ResponseStatus(HttpStatus.CREATED)
-    public Reading add(@Valid @RequestBody Reading reading) {
+    public ResponseEntity<Reading> add(@Valid @RequestBody Reading reading) {
         meters.find(reading.meterId()); // throws MeterNotFoundException (404) before anything is stored
-        readings.add(reading);
-        return reading;
+        synchronized (writeLock) { // check and add are one step under concurrent posts
+            Optional<Reading> stored = readings.stream()
+                    .filter(r -> r.meterId().equals(reading.meterId()) && r.takenAt().equals(reading.takenAt()))
+                    .findFirst();
+            if (stored.isEmpty()) {
+                // cap only on a real add, so retries of stored readings stay 200/409 in a full store
+                if (readings.size() >= maxReadings) {
+                    throw new ReadingStoreFullException(maxReadings);
+                }
+                readings.add(reading);
+                return ResponseEntity.status(HttpStatus.CREATED).body(reading);
+            }
+            if (stored.get().kwh().compareTo(reading.kwh()) == 0) {
+                return ResponseEntity.ok(stored.get());
+            }
+            throw new ReadingConflictException(stored.get());
+        }
     }
 
     @GetMapping("/readings")
@@ -155,6 +183,8 @@ public class ReadingController {
     @DeleteMapping("/readings")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteByMeter(@RequestParam String meterId) {
-        readings.removeIf(r -> r.meterId().equals(meterId));
+        synchronized (writeLock) {
+            readings.removeIf(r -> r.meterId().equals(meterId));
+        }
     }
 }

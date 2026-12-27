@@ -101,6 +101,21 @@ class HardeningTest(unittest.TestCase):
         self.assertEqual(w.problems(JAVA.replace("assertEquals(1, 1);", "java.util.List.of();"), 7, IDS), [])
 
 
+class ArithmeticTest(unittest.TestCase):
+    def test_decimal_arithmetic_is_allowed_imported_and_qualified(self):
+        for line in ("import java.math.BigDecimal;", "import static java.math.RoundingMode.HALF_UP;"):
+            self.assertIsNotNone(w.ALLOWED_IMPORT.match(line.removeprefix("import ").rstrip(";")), line)
+        self.assertEqual(w.unlisted_names("Object x = new java.math.BigDecimal(\"1\");"), [])
+
+
+class PromptTest(unittest.TestCase):
+    def test_the_writer_is_told_it_may_use_decimal_arithmetic(self):
+        self.assertIn("java.math", w.SYSTEM)
+
+    def test_the_writer_is_told_that_unicode_escapes_are_refused(self):
+        self.assertIn("no \\u escapes", w.SYSTEM)
+
+
 class FamilyTest(unittest.TestCase):
     def cfg(self, **roles):
         return {"families": FAMILIES, "roles": {"builder": "anthropic", "tester": "openai", **roles}}
@@ -127,10 +142,13 @@ class MainTest(unittest.TestCase):
         self.target = self.repo / "src/test/java/com/example/acceptance/F7AcceptanceTest.java"
         self.sent = []
 
-    def run_main(self, answer=JAVA, compiles=True, repo=None, extra=()):
+    def run_main(self, answer=JAVA, compiles=True, repo=None, extra=(), then=()):
+        answers = [answer, *then]
+
         def send(body, timeout):
             self.sent.append(body)
-            return {"choices": [{"message": {"content": f"```java\n{answer}```"}}]}
+            drafted = answers[min(len(self.sent), len(answers)) - 1]
+            return {"choices": [{"message": {"content": f"```java\n{drafted}```"}}]}
 
         out = io.StringIO()
         with unittest.mock.patch.object(w, "issue_body", return_value=BODY), \
@@ -167,6 +185,31 @@ class MainTest(unittest.TestCase):
         for kwargs in ({"answer": JAVA.replace('@Tag("AC-F7-2")', "")}, {"compiles": False}):
             code, _ = self.run_main(**kwargs)
             self.assertEqual((code, self.target.exists()), (1, False), kwargs)
+
+    def test_a_refused_draft_is_asked_again_with_the_reasons_of_the_previous_attempt_only(self):
+        untagged = JAVA.replace('@Tag("AC-F7-2")', "")
+        exits = JAVA.replace("assertEquals(1, 1);", "System.exit(0);")
+        code, _ = self.run_main(answer=untagged, then=[exits, JAVA])
+        self.assertEqual((code, self.target.read_text(encoding="utf-8"), len(self.sent)), (0, JAVA, 3))
+        first, second, third = (body["messages"] for body in self.sent)
+        self.assertEqual((second[:2], third[:2], len(first), len(second), len(third)), (first, first, 2, 3, 3))
+        self.assertIn("no test tagged AC-F7-2", second[2]["content"])
+        self.assertIn("forbidden pattern", third[2]["content"])
+        self.assertNotIn("no test tagged", third[2]["content"])
+
+    def test_after_the_third_refusal_nothing_is_written_and_every_attempts_reasons_are_shown(self):
+        code, out = self.run_main(answer=JAVA.replace('@Tag("AC-F7-1")', ""),
+                                  then=[JAVA.replace('@Tag("AC-F7-2")', ""),
+                                        JAVA.replace("class F7AcceptanceTest", "class Other"), JAVA])
+        self.assertEqual((code, self.target.exists(), len(self.sent)), (1, False, 3))
+        for reason in ("attempt 1:\n  no test tagged AC-F7-1", "attempt 2:\n  no test tagged AC-F7-2",
+                       "attempt 3:\n  class is not F7AcceptanceTest"):
+            self.assertIn(reason, out)
+        self.assertNotIn("assertEquals", out)
+
+    def test_an_uncompilable_draft_is_not_retried(self):
+        code, _ = self.run_main(compiles=False)
+        self.assertEqual((code, len(self.sent)), (1, 1))
 
     def test_a_fresh_draft_is_never_run_before_someone_read_it(self):
         with unittest.mock.patch.object(w, "maven") as runner:

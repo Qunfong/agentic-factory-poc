@@ -7,7 +7,7 @@ Qun has no Anthropic/OpenAI/Gemini API keys. Available:
 | Secret / variable | Source | Used for |
 | --- | --- | --- |
 | `CLAUDE_CODE_OAUTH_TOKEN` (secret) | Claude subscription via `claude setup-token` | spec-writer, builder (claude-code-action input `claude_code_oauth_token`) |
-| `AZURE_OPENAI_API_KEY` (secret) + `AZURE_OPENAI_ENDPOINT` (variable) | Azure resource `ai-services-qun` | tester, verifier, reviewers via LiteLLM |
+| `AZURE_OPENAI_API_KEY` (secret) + `AZURE_OPENAI_ENDPOINT` (variable) | Azure resource `<azure-resource>` | tester, verifier, reviewers via LiteLLM |
 | `GEMINI_API_KEY` (secret, optional) | Google AI Studio free tier | third-family reviewer; demo code only |
 
 Qun sets these with `collab/setup-keys.ps1` (locally and with `-GitHub` as repo secrets). Do not ask for the values; never print them.

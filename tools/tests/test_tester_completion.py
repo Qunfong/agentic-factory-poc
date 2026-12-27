@@ -123,17 +123,17 @@ class CompletionCheckTest(unittest.TestCase):
         full = self.root / PATH
         full.parent.mkdir(parents=True)
         full.write_text("class FooTest { @Test void a() {} }", encoding="utf-8")
-        real_run = tester_loop.subprocess.run
-        self.addCleanup(setattr, tester_loop.subprocess, "run", real_run)
+        real_run = tester_loop.run_keeping_tail
+        self.addCleanup(setattr, tester_loop, "run_keeping_tail", real_run)
 
     def mvn_exits(self, code, stdout=""):
         self.env = {}
 
-        def fake_run(cmd, **kwargs):
-            self.env = kwargs["env"]
+        def fake_run(cmd, cwd, env, timeout):
+            self.env = env
             return types.SimpleNamespace(returncode=code, stdout=stdout, stderr="")
 
-        tester_loop.subprocess.run = fake_run
+        tester_loop.run_keeping_tail = fake_run
 
     def test_compiling_tests_with_a_method_pass_without_the_model_key_in_env(self):
         self.mvn_exits(0)
