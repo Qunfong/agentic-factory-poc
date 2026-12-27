@@ -12,7 +12,7 @@
 - actionlint 1.7.12 and shellcheck v0.11.0 are sha256-checked downloads.
 - gitleaks `v8.24.0` and Semgrep `1.182.1` run as digest-pinned images with `--network none`.
 - Python requirements are hash-pinned and installed with `--require-hashes`. `tools/pin_requirements.py` refuses versions younger than **14 days**; exceptions go only through a committed `tools/young-pins.txt` (a red path).
-- The Semgrep `p/java` rules are fetched at run time, rewritten to one canonical form (`tools/canonical_semgrep_rules.py`) and checked against a pinned sha256. The registry serves the same rules as YAML or JSON depending on which client filled its CDN cache, so the pin covers the rules, not the wire bytes. The scanner reads the canonical file, so nothing outside the digest reaches it. They are not vendored, because the Semgrep Rules License forbids redistribution (Q55).
+- The Semgrep `p/java` rules are fetched at run time, rewritten to one canonical form (`tools/canonical_semgrep_rules.py`) and checked against a pinned sha256. The registry serves the same rules as YAML or JSON depending on which client filled its CDN cache, so the pin covers the rules, not the wire bytes. The scanner reads the canonical file, so nothing outside the digest reaches it. The canonicalizer and its requirements come from the base commit, and the scan is the first step of `static`, before any code of the PR runs. A change to the canonicalizer therefore takes effect only after it is merged. They are not vendored, because the Semgrep Rules License forbids redistribution (Q55).
 - Release builds without a Maven cache. Agent jobs have no cache.
 
 ## Consequences
