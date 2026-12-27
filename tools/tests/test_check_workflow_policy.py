@@ -506,6 +506,29 @@ class PolicyTest(unittest.TestCase):
         self.assertEqual(found, ["25-dispatch.yml:dispatch: create_work_items.py --dispatch-queued needs env "
                                  "FACTORY_BOT_LOGIN: ${{ vars.FACTORY_BOT_LOGIN }} to judge labelers"])
 
+    def test_every_value_of_the_allowed_tools_option_is_inspected(self):
+        for args in ('--allowedTools "Read" \'Bash\'', '--allowed-tools Read Bash --model m',
+                     '--allowedTools="Read,Glob" "Write" Bash', "--allowedTools 'Read' 'Edit,Bash'"):
+            with self.subTest(args):
+                self.assertIn("Bash", policy.shell_grants(args))
+
+    def test_values_after_the_next_option_are_not_tool_grants(self):
+        self.assertEqual(policy.shell_grants('--allowedTools "Read" Grep --append-system-prompt "no Bash"'), [])
+        self.assertEqual(policy.shell_grants('tools="Read,Grep" && echo no Bash'), [])
+
+    def test_a_publish_job_that_launches_a_build_or_java_needs_no_credential(self):
+        for run in ("./mvnw -q verify", "mvnw.cmd verify", "mvnd verify", "bash gradlew build", "gradle test",
+                    "ant dist", '"$JAVA_HOME/bin/java" -jar app.jar', "javac A.java", "jshell s.jsh",
+                    "python3 tools/sandbox_mvn.py test", "sandbox-mvn test"):
+            with self.subTest(run):
+                workflows = {"publish.yml": {"jobs": {"gate": {"permissions": {"contents": "write"}, "steps": [{"run": run}]}}}}
+                self.assertEqual(len(policy.publish_jobs_that_run_maven_hold_no_credential(workflows)), 1)
+
+    def test_a_java_source_path_is_not_a_launch_command(self):
+        run = 'git diff -- app/src/main/java app/src/test/java "src/A.java"'
+        workflows = {"publish.yml": {"jobs": {"gate": {"permissions": {"contents": "write"}, "steps": [{"run": run}]}}}}
+        self.assertEqual(policy.publish_jobs_that_run_maven_hold_no_credential(workflows), [])
+
 
 if __name__ == "__main__":
     unittest.main()

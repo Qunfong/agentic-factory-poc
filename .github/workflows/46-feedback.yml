@@ -61,5 +61,9 @@ jobs:
             exit 0
           fi
           gh issue edit "$issue" -R "$GITHUB_REPOSITORY" --add-label "round:$next"
-          gh workflow run "30 build" -R "$GITHUB_REPOSITORY" -f issue="$issue" -f round="$next"
+          if ! gh workflow run "30 build" -R "$GITHUB_REPOSITORY" -f issue="$issue" -f round="$next"; then
+            gh issue edit "$issue" -R "$GITHUB_REPOSITORY" --remove-label "round:$next"
+            echo "::error::30 build was not dispatched; fix round $next is not used up"
+            exit 1
+          fi
           gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="Fix round $next started with your review comments."
