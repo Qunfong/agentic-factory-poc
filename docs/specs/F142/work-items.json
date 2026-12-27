@@ -1,0 +1,31 @@
+[
+  {
+    "id": "WI-1",
+    "title": "Bounded input on POST /meters and POST /readings: kwh at most 12 integer digits and 6 decimal places (overflow-safe), id/meterId at most 64 characters, takenAt within 0000-01-01T00:00:00Z..9999-12-31T23:59:59Z; 400 validation-failed naming the field",
+    "ac_ids": ["AC-F142-1", "AC-F142-2", "AC-F142-3", "AC-F142-4"],
+    "paths": [
+      "app/src/main/java/com/example/meter/KwhBounds.java",
+      "app/src/main/java/com/example/meter/TakenAtBounds.java",
+      "app/src/main/java/com/example/meter/ReadingController.java",
+      "app/src/main/java/com/example/meter/MeterController.java",
+      "app/src/test/java/com/example/meter/BoundedInputTest.java",
+      "app/src/test/java/com/example/meter/DailyConsumptionTest.java",
+      "README.md"
+    ],
+    "depends_on": []
+  },
+  {
+    "id": "WI-2",
+    "title": "Reading store cap: at most meter.limits.max-readings (default 10000) readings; a new reading beyond it returns 507 /problems/store-full, reposts still 200, conflicts still 409, DELETE frees room",
+    "ac_ids": ["AC-F142-5"],
+    "paths": [
+      "app/src/main/java/com/example/meter/ReadingController.java",
+      "app/src/main/java/com/example/meter/ReadingStoreFullException.java",
+      "app/src/main/java/com/example/meter/MeterProblemHandler.java",
+      "app/src/main/resources/application.properties",
+      "app/src/test/java/com/example/meter/ReadingStoreLimitTest.java",
+      "README.md"
+    ],
+    "depends_on": ["WI-1"]
+  }
+]
