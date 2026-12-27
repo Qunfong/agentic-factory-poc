@@ -22,6 +22,7 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -54,9 +55,17 @@ public class ReadingController {
     // guards every write to readings (POST and DELETE); reads use snapshot iterators without it
     private final Object writeLock = new Object();
     private final MeterService meters;
+    private final int maxReadings;
 
-    public ReadingController(MeterService meters) {
+    static final String MAX_READINGS_PROPERTY = "meter.limits.max-readings";
+
+    public ReadingController(MeterService meters,
+                             @Value("${" + MAX_READINGS_PROPERTY + ":10000}") int maxReadings) {
+        if (maxReadings < 0) {
+            throw new IllegalArgumentException(MAX_READINGS_PROPERTY + " must not be negative: " + maxReadings);
+        }
         this.meters = meters;
+        this.maxReadings = maxReadings;
     }
 
     @PostMapping("/readings")
@@ -67,6 +76,10 @@ public class ReadingController {
                     .filter(r -> r.meterId().equals(reading.meterId()) && r.takenAt().equals(reading.takenAt()))
                     .findFirst();
             if (stored.isEmpty()) {
+                // cap only on a real add, so retries of stored readings stay 200/409 in a full store
+                if (readings.size() >= maxReadings) {
+                    throw new ReadingStoreFullException(maxReadings);
+                }
                 readings.add(reading);
                 return ResponseEntity.status(HttpStatus.CREATED).body(reading);
             }
