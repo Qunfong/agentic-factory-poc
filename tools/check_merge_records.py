@@ -46,7 +46,14 @@ def problem_with(sha, api, factory_bot):
         return None
     if any(r.get("head") == pr["head"]["sha"] for r in records_in(api(f"issues/{number}/comments"), merger)):
         return None
-    return f"PR #{number} merged by {merger} without an approval or a solo-merge record for {pr['head']['sha'][:12]}"
+    return (f"PR #{number} merged by {merger} without an approval or a solo-merge record for {pr['head']['sha'][:12]}. "
+            f"{repair(number, merger, pr['head']['sha'])}")
+
+
+def repair(number, merger, head):
+    marker = record_marker({"head": head, "reason": "REASON"})
+    return (f"Repair (ADR-0021): {merger} posts this comment on PR #{number}, with REASON filled in: {marker} "
+            "then re-run this run and any release it blocked.")
 
 
 def git(*args):
