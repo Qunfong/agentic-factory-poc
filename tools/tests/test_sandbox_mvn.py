@@ -1,4 +1,4 @@
-import json, os, pathlib, re, shutil, subprocess, sys, tempfile, unittest, unittest.mock, uuid
+import contextlib, io, json, os, pathlib, re, shutil, signal, subprocess, sys, tempfile, unittest, unittest.mock, uuid
 
 TOOLS = pathlib.Path(__file__).resolve().parents[1]
 ROOT = TOOLS.parent
@@ -137,14 +137,58 @@ class CommandTest(Repo):
     def test_a_build_past_the_host_deadline_has_its_container_removed(self):
         command = sandbox_mvn.offline_maven(self.app, COMPILE)
         expired = subprocess.TimeoutExpired(command, 1)
-        with unittest.mock.patch.object(sandbox_mvn.subprocess, "run", side_effect=[expired, None]) as run:
+        with unittest.mock.patch.object(sandbox_mvn.subprocess, "run", side_effect=[expired, subprocess.CompletedProcess([], 0, "", "")]) as run:
             self.assertEqual(sandbox_mvn.run_with_deadline(command), 124)
         self.assertEqual(run.call_args.args[0],
                          ["docker", "rm", "--force", command[command.index("--name") + 1]])
 
     def test_the_inner_deadline_fires_before_the_host_ones(self):
         self.assertLess(sandbox_mvn.TIMEOUT_S + sandbox_mvn.KILL_AFTER_S, sandbox_mvn.HOST_DEADLINE_S)
-        self.assertLess(sandbox_mvn.HOST_DEADLINE_S, tester_loop.MVN_TIMEOUT_S)
+        self.assertLess(sandbox_mvn.HOST_DEADLINE_S + sandbox_mvn.CLEANUP_TIMEOUT_S, tester_loop.MVN_TIMEOUT_S)
+
+    def test_a_cleanup_that_hangs_is_still_reported_as_a_limit(self):
+        command = sandbox_mvn.offline_maven(self.app, COMPILE)
+        expired = subprocess.TimeoutExpired(command, 1)
+        with unittest.mock.patch.object(sandbox_mvn.subprocess, "run", side_effect=[expired, expired]):
+            self.assertEqual(sandbox_mvn.run_with_deadline(command), 124)
+
+    def run_past_the_deadline(self, removal):
+        command = sandbox_mvn.offline_maven(self.app, COMPILE)
+        expired = subprocess.TimeoutExpired(command, 1)
+        stderr = io.StringIO()
+        with unittest.mock.patch.object(sandbox_mvn.subprocess, "run", side_effect=[expired, removal]), \
+                contextlib.redirect_stderr(stderr):
+            code = sandbox_mvn.run_with_deadline(command)
+        return code, stderr.getvalue()
+
+    def test_a_removal_that_docker_rejects_is_reported(self):
+        code, said = self.run_past_the_deadline(subprocess.CompletedProcess([], 1, "", "daemon is not running"))
+        self.assertEqual(code, 124)
+        self.assertIn("could not be removed", said)
+
+    def test_a_removal_that_cannot_start_is_reported(self):
+        code, said = self.run_past_the_deadline(OSError("no docker"))
+        self.assertEqual(code, 124)
+        self.assertIn("could not be removed", said)
+
+    def test_a_container_that_is_already_gone_is_not_a_failed_removal(self):
+        code, said = self.run_past_the_deadline(
+            subprocess.CompletedProcess([], 1, "", "Error response from daemon: No such container: x"))
+        self.assertEqual(code, 124)
+        self.assertNotIn("could not be removed", said)
+
+    def test_a_stopped_wrapper_still_removes_its_container(self):
+        command = sandbox_mvn.offline_maven(self.app, COMPILE)
+        removed = subprocess.CompletedProcess([], 0, "", "")
+        with unittest.mock.patch.object(sandbox_mvn.subprocess, "run", side_effect=[SystemExit(124), removed]) as run, \
+                self.assertRaises(SystemExit):
+            sandbox_mvn.run_with_deadline(command)
+        self.assertEqual(run.call_args.args[0][:3], ["docker", "rm", "--force"])
+
+    def test_a_termination_signal_unwinds_the_wrapper(self):
+        with self.assertRaises(SystemExit) as stopped:
+            sandbox_mvn.stop_on_signal(signal.SIGTERM, None)
+        self.assertEqual(stopped.exception.code, 124)
 
     def test_only_the_fetch_has_network(self):
         command = sandbox_fetch.fetch_command(self.app)
@@ -154,17 +198,108 @@ class CommandTest(Repo):
 class TesterLoopUsesTheSandboxTest(unittest.TestCase):
     def run_with_exit(self, code):
         done = subprocess.CompletedProcess([], code, "", "")
-        with unittest.mock.patch.object(tester_loop.subprocess, "run", return_value=done) as run:
+        with unittest.mock.patch.object(tester_loop, "run_keeping_tail", return_value=done) as run:
             tester_loop.run_mvn(ROOT, COMPILE)
         return run.call_args.args[0]
 
-    def test_run_mvn_goes_through_the_sandbox(self):
-        self.assertEqual(self.run_with_exit(0), [sys.executable, str(TOOLS / "sandbox_mvn.py"), *COMPILE])
+    def test_run_mvn_goes_through_the_installed_sandbox(self):
+        self.assertEqual(self.run_with_exit(0), [str(tester_loop.SANDBOX), *COMPILE])
+
+    def test_the_wrapper_is_the_one_the_workflow_installs_outside_any_checkout(self):
+        self.assertEqual(tester_loop.SANDBOX.as_posix(), "/usr/local/bin/sandbox-mvn")
+        self.assertFalse(tester_loop.SANDBOX.resolve().is_relative_to(ROOT.resolve()))
+
+    def test_a_wrapper_that_resolves_inside_the_checkout_is_never_started(self):
+        inside = TOOLS / "sandbox_mvn.py"
+        with unittest.mock.patch.object(tester_loop, "SANDBOX", inside), \
+                unittest.mock.patch.object(tester_loop, "run_keeping_tail") as run, \
+                self.assertRaisesRegex(tester_loop.ToolError, "inside the checkout"):
+            tester_loop.run_mvn(ROOT, COMPILE)
+        run.assert_not_called()
+
+    def test_a_missing_wrapper_is_not_reported_as_a_test_result(self):
+        with unittest.mock.patch.object(tester_loop, "SANDBOX", ROOT.parent / "no-such-sandbox"), \
+                self.assertRaisesRegex(tester_loop.ToolError, "could not start"):
+            tester_loop.run_mvn(ROOT, COMPILE)
 
     def test_a_sandbox_that_cannot_start_or_hits_a_limit_is_not_reported_as_a_test_result(self):
         for code in (124, 125, 137):
             with self.subTest(code=code), self.assertRaises(tester_loop.ToolError):
                 self.run_with_exit(code)
+
+
+class OutputTailTest(unittest.TestCase):
+    def run_python(self, code, timeout=60):
+        return tester_loop.run_keeping_tail([sys.executable, "-c", code], ROOT, dict(os.environ), timeout)
+
+    def test_only_the_end_of_each_stream_is_kept(self):
+        done = self.run_python("import sys\n"
+                               "for stream, end in ((sys.stdout, 'out-end'), (sys.stderr, 'err-end')):\n"
+                               "    stream.write('x' * 2_000_000 + end)\n"
+                               "sys.exit(3)")
+        self.assertEqual(done.returncode, 3)
+        for text, end in ((done.stdout, "out-end"), (done.stderr, "err-end")):
+            self.assertEqual(len(text), tester_loop.OUTPUT_TAIL_CHARS)
+            self.assertTrue(text.endswith(end))
+
+    def test_the_buffer_never_grows_past_its_bound(self):
+        sizes = []
+
+        class Recording(bytearray):
+            def __delitem__(self, key):
+                super().__delitem__(key)
+                sizes.append(len(self))
+
+        tester_loop.keep_tail(io.BytesIO(b"x" * 1_000_000), Recording())
+        self.assertEqual(max(sizes), tester_loop.OUTPUT_TAIL_BYTES)
+
+    def test_a_process_past_the_timeout_is_stopped(self):
+        with self.assertRaises(subprocess.TimeoutExpired):
+            self.run_python("import time; time.sleep(60)", timeout=1)
+
+
+class StoppingTheSandboxTest(unittest.TestCase):
+    def stop(self, waits):
+        proc = unittest.mock.Mock()
+        proc.wait.side_effect = waits
+        with unittest.mock.patch.object(tester_loop, "signal_tree") as sent:
+            tester_loop.stop_tree(proc)
+        return proc, [call.args[1] for call in sent.call_args_list]
+
+    def test_the_wrapper_is_asked_to_stop_before_it_is_killed(self):
+        proc, sent = self.stop([0, 0])
+        self.assertEqual(sent, [signal.SIGTERM, tester_loop.KILL_SIGNAL])
+        self.assertGreater(proc.wait.call_args_list[0].args[0], sandbox_mvn.CLEANUP_TIMEOUT_S)
+
+    def test_no_wait_is_unbounded(self):
+        expired = subprocess.TimeoutExpired([], 1)
+        proc = unittest.mock.Mock()
+        proc.wait.side_effect = [expired, expired]
+        with unittest.mock.patch.object(tester_loop, "signal_tree"), \
+                self.assertRaisesRegex(tester_loop.ToolError, "could not be stopped"):
+            tester_loop.stop_tree(proc)
+        self.assertTrue(all(call.args[0] > 0 for call in proc.wait.call_args_list))
+
+    @unittest.skipUnless(hasattr(os, "killpg"), "needs POSIX process groups")
+    def test_a_timed_out_process_gets_to_clean_up(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            marker = pathlib.Path(tmp) / "cleaned"
+            code = ("import pathlib, signal, sys, time\n"
+                    "def clean(*_):\n"
+                    f"    pathlib.Path({str(marker)!r}).write_text('yes')\n"
+                    "    sys.exit(0)\n"
+                    "signal.signal(signal.SIGTERM, clean)\n"
+                    "time.sleep(60)")
+            with self.assertRaises(subprocess.TimeoutExpired):
+                tester_loop.run_keeping_tail([sys.executable, "-c", code], ROOT, dict(os.environ), 2)
+            self.assertTrue(marker.exists())
+
+    def test_output_that_never_closes_is_not_reported_as_a_result(self):
+        code = ("import subprocess, sys\n"
+                "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(10)'])")
+        with unittest.mock.patch.object(tester_loop, "DRAIN_TIMEOUT_S", 1), \
+                self.assertRaisesRegex(tester_loop.ToolError, "did not close"):
+            tester_loop.run_keeping_tail([sys.executable, "-c", code], ROOT, dict(os.environ), 30)
 
 
 class ShellGrantPolicyTest(unittest.TestCase):
@@ -211,6 +346,12 @@ class BuildWorkflowTest(unittest.TestCase):
         self.assertIn("tools/sandbox_fetch.py", steps[1]["run"])
         self.assertLess(1, next(i for i, s in enumerate(steps) if policy.is_agent_step(s)))
 
+    def test_the_tester_installs_the_sandbox_from_the_workflow_commit_before_the_branch_checkout(self):
+        steps = self.jobs["tester"]["steps"]
+        self.assertEqual(steps[0]["with"]["ref"], "${{ github.workflow_sha }}")
+        self.assertIn("sudo -n install -m 755 tools/sandbox_mvn.py /usr/local/bin/sandbox-mvn", steps[1]["run"])
+        self.assertEqual(steps[2]["with"]["ref"], "${{ needs.prepare.outputs.base_sha }}")
+
     def test_both_agent_jobs_fetch_from_the_workflow_commit(self):
         for job in ("tester", "builder"):
             steps = self.jobs[job]["steps"]
@@ -230,6 +371,13 @@ class ClaudeAgentShellTest(unittest.TestCase):
                 for step in job.get("steps") or []:
                     if str(step.get("uses", "")).startswith("anthropics/claude-code-action@"):
                         yield f"{path.name}:{job_id}", step["with"]["claude_args"]
+
+    def test_the_writers_that_need_no_shell_are_denied_the_whole_tool(self):
+        writers = {name: args for name, args in self.claude_steps() if not name.startswith("30-build.yml")}
+        self.assertEqual(len(writers), 2)
+        for name, args in writers.items():
+            with self.subTest(name):
+                self.assertIn("Bash", args.partition('--disallowedTools "')[2].partition('"')[0].split(","))
 
     def test_every_claude_agent_is_denied_every_shell_grant_of_the_project_settings(self):
         settings = json.loads((ROOT / ".claude/settings.json").read_text(encoding="utf-8"))

@@ -83,10 +83,10 @@ Every merge that used the admin bypass and every self-approved production deploy
   - `master` and `phase-0` are clean. A history rewrite or a fresh repo is needed before the flip (Q9).
 
 - **Azure (for Q1).**
-  - Resource `ai-services-qun`: kind AIServices, West Europe, resource group `Qun-zijn-Speeltuin`, subscription `1c1f62ec-…97a6`.
-  - Endpoints: OpenAI `https://ai-services-qun.openai.azure.com/` and cognitive `https://ai-services-qun.cognitiveservices.azure.com/`.
+  - Resource `<azure-resource>`: kind AIServices, West Europe, resource group `<resource-group>`, subscription `<subscription-id>`.
+  - Endpoints: OpenAI `https://<azure-resource>.openai.azure.com/` and cognitive `https://<azure-resource>.cognitiveservices.azure.com/`.
   - key1 was regenerated on 2026-11-11. The new key went straight into the gh secret `AZURE_OPENAI_API_KEY` and the user env var `AZURE_OPENAI_API_KEY` without being printed. A data-plane check with the new key returned HTTP 200.
-  - Variable `AZURE_OPENAI_ENDPOINT` = `https://ai-services-qun.openai.azure.com`.
+  - Variable `AZURE_OPENAI_ENDPOINT` = `https://<azure-resource>.openai.azure.com`.
   - Deployments, all of them:
 
     | Deployment | Model | Version | SKU | Capacity | Upgrade |
@@ -94,7 +94,7 @@ Every merge that used the admin bypass and every self-approved production deploy
     | `gpt-5` | gpt-5 | 2025-08-07 | GlobalStandard | 50 | OnceNewDefaultVersionAvailable |
 
   - Implication for Q1: there is one OpenAI deployment. Tester, verifier and every Azure reviewer would all run on `gpt-5`, and there is no second Azure family (such as Mistral) for the red tier. Mapping roles to deployments is Cowork's call in ANSWERS Q1.
-  - Another resource, `ai-services-qun-us`, also exists. It is not used, and nothing was read from it.
+  - Another resource, `<other-azure-resource>`, also exists. It is not used, and nothing was read from it.
 
 - **Q1 pins (2026-11-11).**
   - Azure: the `gpt-5` deployment's upgrade option is set to `NoAutoUpgrade` (ARM PUT with the same model 2025-08-07, SKU GlobalStandard, capacity 50, RAI policy `Microsoft.DefaultV2`). Result: `Succeeded`.
@@ -383,7 +383,7 @@ All three of Qun's delegation preconditions held before touching anything: brief
 2. **Created** a new **private** repo `Qunfong/agentic-factory-poc` from a single root commit (`6f98c65`) holding `master`'s tree at `dad63b3` (166 files, via `git archive master | tar -x` into a clean directory, `git init`, one commit). Authored and committed as `Qunfong <11678460+Qunfong@users.noreply.github.com>` (the id+login noreply form, looked up via `gh api user`). Default branch `master`, confirmed via the API.
 3. **Ran the brief 009 pre-publish scan** (`tools/prepublish_check.sh`) on the new repo's actual checkout: **PASS** - `gitleaks: 0 finding(s)`, `deny-list: 1 name(s), 1 commit(s): 0 content, 0 path, 0 message or author, 0 ref name, 0 tag hit(s)`. (A dry run against this old repo's full history first, same deny-list, correctly FAILed with 37 content hits across `collab/ANSWERS.md` and `collab/briefs/009-...md` history - exactly the reason ANSWERS Q7+Q9 chose a fresh snapshot over a history rewrite. Deny-list file: one name, found by reading this repo's own history at `f3cc944` where brief 009 used it as its own illustrative example of what to redact - kept outside the repo as the brief requires, path not recorded here.)
 4. **Recreated repo variables** on the new repo (`gh variable set`, all 8 - the archive has more than Q7+Q9's two-item list from before briefs 018/020 added Grok/DeepSeek, so all were carried over for operational parity): `ACCEPTANCE_REPO`, `AZURE_AI_V1_ENDPOINT`, `AZURE_OPENAI_ENDPOINT`, `FACTORY_APP_CLIENT_ID`, `FACTORY_APP_ID`, `FACTORY_BOT_LOGIN`, `GATE_ROLES`, `WIP_LIMIT`.
-5. **Recreated the Azure key**: piped fresh from `az cognitiveservices account keys list -n ai-services-qun -g Qun-zijn-Speeltuin` straight into `gh secret set AZURE_OPENAI_API_KEY`, never through a file or stdout.
+5. **Recreated the Azure key**: piped fresh from `az cognitiveservices account keys list -n <azure-resource> -g <resource-group>` straight into `gh secret set AZURE_OPENAI_API_KEY`, never through a file or stdout.
 6. **`GEMINI_API_KEY` not recreated** - confirmed unreferenced in any current workflow (grep over `.github/workflows/*.yml`), consistent with ANSWERS Q20's "delete after the first green run without Gemini." Not carried over.
 
 **For Qun only, before any factory run on the new repo** (none of these are things I can do):
@@ -745,3 +745,12 @@ Open:
 - #131: there was no artifact failure. `digest-mismatch: error` is an input of the download step printed in the log; `acceptance` was red only on 25 older criteria without a scenario.
 - R6: `concurrency` on `production` is still open for Qun. `timeout-minutes` does not bound the time a job waits for approval, only its run time.
 - #137 has AI review findings; fixes are in `67d8f8e`. #138 still carries Apache-2.0 text; Qun chose AGPL-3.0, not to be merged until converted.
+
+## Claude Code, 2026-12-27: follow-ups of #137 (branch `claude/sandbox-followups`)
+
+- The tester job installs `/usr/local/bin/sandbox-mvn` from the workflow commit, as the builder job does. `tools/tester_loop.py` starts only that path and refuses a wrapper that resolves inside the checkout. A local run of the loop now needs the wrapper installed there.
+- The tester's Maven timeout now covers the wrapper's deadline plus its cleanup. Build output is read into a bounded tail.
+- Design and spec writers now deny `Bash` as a whole.
+- Deny rules checked against Claude Code 2.1.318 on Windows with a small model (CI installs 2.1.345): the Bash, Write and Read denials held. With `Bash` denied, neither `Bash` nor `Monitor` is offered, and a subagent ran no command.
+- A command in neither list can run when the CLI judges it read-only. Writes, interpreters, variable expansion and Bash reads outside the folder were refused. This still applies to the builder, which needs `Bash`; a deny list cannot close it.
+- Not verified: the `//proc` read rule (no such path on Windows), and whether CI honours the project allow list (an untrusted folder ignores it locally; results were the same with it added).
