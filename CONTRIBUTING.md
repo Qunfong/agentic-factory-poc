@@ -18,7 +18,7 @@ This is a proof of concept with one maintainer. Open an issue before you start o
 
 ## Developer Certificate of Origin
 
-Contributions are accepted under the [Apache License 2.0](LICENSE). Instead of a contributor licence agreement, you certify the Developer Certificate of Origin below by adding a `Signed-off-by` line to each commit. `git commit -s` adds it, with your name and email address from your git configuration.
+Contributions are accepted under the [GNU Affero General Public License v3.0 only](LICENSE) (`AGPL-3.0-only`). Instead of a contributor licence agreement, you certify the Developer Certificate of Origin below by adding a `Signed-off-by` line to each commit. `git commit -s` adds it, with your name and email address from your git configuration.
 
 ```text
 Developer Certificate of Origin

@@ -164,4 +164,6 @@ tools/prepublish_check.sh --deny-list ~/private/deny-list.txt --repo path/to/clo
 
 ## Contributing and licence
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Licensed under the [Apache License 2.0](LICENSE); see [NOTICE](NOTICE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md). The factory is licensed under the [GNU Affero General Public License v3.0 only](LICENSE) (`AGPL-3.0-only`); see [NOTICE](NOTICE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). If you change the factory and distribute it, or let others use your changed version over a network, the licence requires you to offer them your source.
+
+The licence covers the factory: the files in this repository. It does not by itself apply to code the agents write for you in your own repository. Code that copies or is built on files from this repository, including the sample service in `app/`, stays under the AGPL. Your model providers' terms also apply to what their models produce. This is a plain-language summary, not legal advice; the [licence text](LICENSE) decides.

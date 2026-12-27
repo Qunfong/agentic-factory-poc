@@ -1,6 +1,6 @@
 # Third-party notices
 
-The Apache-2.0 [LICENSE](LICENSE) covers this repository's own work. The material below keeps its own licence.
+The `AGPL-3.0-only` [LICENSE](LICENSE) covers this repository's own work. The material below keeps its own licence.
 
 ## Included in this repository
 

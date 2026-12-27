@@ -1,5 +1,10 @@
 Agentic factory
 Copyright 2026 Qunfong
 
-This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU Affero General Public License, version 3 only, as published
+by the Free Software Foundation (see LICENSE). SPDX-License-Identifier: AGPL-3.0-only
+
+This program is distributed without any warranty; without even the implied
+warranty of merchantability or fitness for a particular purpose.
 Third-party material and its licences are listed in THIRD_PARTY_NOTICES.md.
