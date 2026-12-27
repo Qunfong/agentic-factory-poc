@@ -1,0 +1,176 @@
+import contextlib, io, pathlib, sys, unittest
+from unittest import mock
+
+TOOLS = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(TOOLS))
+import factory_status as status  # noqa: E402
+import solo_merge  # noqa: E402
+
+HEAD = "a" * 40
+ME = "maintainer"
+
+
+def review_body(commit=HEAD, findings=()):
+    rows = "".join(f"| reviewer | {r} | `m` | ok | 1 | 1/1 | 1 |\n" for r in ("openai", "deepseek"))
+    open_lines = "".join(f"**#{i} · major · `f:1` · x**\n" for i in findings)
+    return f"<!-- factory-ai-review -->\n{rows}{open_lines}<details></details>\n<sub>commit {commit[:12]} · run 1</sub>"
+
+
+def pull(number=5, branch="wi-9", author="app/bot", draft=False):
+    return {"number": number, "title": f"title {number}", "draft": draft, "head": {"ref": branch},
+            "user": {"login": author}}
+
+
+def issue(number, *labels, body="", title="t"):
+    return {"number": number, "title": title, "body": body, "labels": [{"name": n} for n in labels]}
+
+
+class FakeGitHub:
+    repo = "o/r"
+
+    def __init__(self, pulls=(), issues=(), runs=(), waiting=(), tier="amber", bot=True, author="app/bot",
+                 behind=False, required="SUCCESS", pushed=(), body=None, reviews=()):
+        self.pulls, self.issues, self.runs, self.waiting = list(pulls), list(issues), list(runs), list(waiting)
+        self.facts = {"state": "OPEN", "isDraft": False, "isCrossRepository": False, "baseRefName": "master",
+                      "headRefOid": HEAD, "author": {"login": author, "is_bot": bot},
+                      "statusCheckRollup": [{"name": "required", "conclusion": required}]}
+        self.tier_name, self.is_behind, self.pushed, self.reviews = tier, behind, set(pushed), list(reviews)
+        self.body = review_body() if body is None else body
+
+    def get(self, path):
+        if path.startswith("actions/workflows/"):
+            return {"workflow_runs": self.runs}
+        if path.startswith("actions/runs?status=waiting"):
+            return {"workflow_runs": self.waiting}
+        return [{"environment": {"name": "production", "id": 77}, "current_user_can_approve": True}]
+
+    def pages(self, path):
+        if path.startswith("pulls?"):
+            return self.pulls
+        return self.reviews if path.endswith("/reviews") else self.issues
+
+    def me(self):
+        return ME
+
+    def pr(self, number):
+        return self.facts
+
+    def tier(self, number):
+        return self.tier_name
+
+    def behind(self, head):
+        return self.is_behind
+
+    def commit_logins(self, number):
+        return self.pushed
+
+    def comments(self, number):
+        return [{"user": {"login": "github-actions[bot]"}, "body": self.body}]
+
+    def covers(self, head, reviewed):
+        return head.startswith(reviewed)
+
+
+def only(**facts):
+    items = status.collect(FakeGitHub(pulls=[pull()], **facts))
+    assert len(items) == 1
+    return items[0]
+
+
+class PullRequestStepTest(unittest.TestCase):
+    def test_agent_pr_not_pushed_by_me_is_approved_and_merged(self):
+        command = only().command
+        self.assertIn("gh pr review 5 -R o/r --approve; if ($?) {", command)
+        self.assertIn(f"--match-head-commit {HEAD}", command)
+
+    def test_approved_agent_pr_only_needs_the_merge(self):
+        approval = {"user": {"login": ME}, "state": "APPROVED", "author_association": "OWNER", "commit_id": HEAD}
+        self.assertTrue(only(reviews=[approval]).command.startswith("gh pr merge 5 "))
+
+    def test_agent_pr_with_red_check_shows_the_checks(self):
+        self.assertEqual("gh pr checks 5 -R o/r", only(required="FAILURE").command)
+
+    def test_behind_agent_pr_goes_through_solo_merge(self):
+        self.assertTrue(only(behind=True).command.startswith("python tools/solo_merge.py 5 --reason "))
+
+    def test_agent_pr_i_pushed_to_goes_through_solo_merge(self):
+        self.assertIn("solo_merge.py 5", only(pushed=[ME]).command)
+
+    def test_open_findings_are_passed_as_empty_accepts(self):
+        item = only(pushed=[ME], body=review_body(findings=[2]))
+        self.assertTrue(item.command.endswith('--accept "2="'))
+        with self.assertRaises(solo_merge.Refused):
+            solo_merge.parse_accepted(["2="])
+
+    def test_behind_pr_with_stale_review_is_updated_first(self):
+        item = only(behind=True, body=review_body(commit="c" * 40))
+        self.assertEqual("gh pr update-branch 5 -R o/r", item.command)
+
+    def test_stale_review_on_current_branch_shows_the_checks(self):
+        item = only(pushed=[ME], body=review_body(commit="c" * 40))
+        self.assertEqual("gh pr checks 5 -R o/r", item.command)
+
+    def test_someone_elses_behind_pr_is_updated(self):
+        item = only(bot=False, author="stranger", behind=True)
+        self.assertEqual("gh pr update-branch 5 -R o/r", item.command)
+
+    def test_drafts_do_not_wait(self):
+        self.assertEqual([], status.collect(FakeGitHub(pulls=[pull(draft=True)])))
+
+
+class ReleaseTest(unittest.TestCase):
+    def run_of(self, number, conclusion):
+        return {"id": number, "conclusion": conclusion, "head_sha": HEAD}
+
+    def test_only_failures_after_the_last_success_count(self):
+        runs = [self.run_of(3, None), self.run_of(2, "failure"), self.run_of(1, "success"), self.run_of(0, "failure")]
+        self.assertEqual([2], [i.number for i in status.collect(FakeGitHub(runs=runs))])
+
+    def test_waiting_production_prints_the_approval_call(self):
+        item = status.collect(FakeGitHub(waiting=[{"id": 4, "head_sha": HEAD}]))[0]
+        self.assertIn("repos/o/r/actions/runs/4/pending_deployments", item.command)
+        self.assertIn('"environment_ids[]=77"', item.command)
+
+
+class IssueTest(unittest.TestCase):
+    def test_ungated_feature_prints_the_gate_command_and_gated_is_silent(self):
+        items = status.collect(FakeGitHub(issues=[issue(1, "feature"), issue(2, "design", "gate:intent-approved")]))
+        self.assertEqual(["gh issue edit 1 -R o/r --add-label gate:intent-approved"], [i.command for i in items])
+
+    def test_work_item_waiting_on_a_dependency_ranks_last(self):
+        issues = [issue(1, "work-item", "blocked", body="Spec: docs/specs/F1/x.md\nDepends on: WI-1"),
+                  issue(2, "feature"), issue(3, "work-item", "factory:builder-failed")]
+        self.assertEqual([3, 2, 1], [i.number for i in status.collect(FakeGitHub(issues=issues))])
+
+    def test_pull_requests_in_the_issue_list_are_ignored(self):
+        listed = {**issue(1, "feature"), "pull_request": {}}
+        self.assertEqual([], status.collect(FakeGitHub(issues=[listed])))
+
+
+class OutputTest(unittest.TestCase):
+    def test_release_comes_before_pull_requests_and_titles_lose_control_characters(self):
+        github = FakeGitHub(pulls=[pull()], runs=[{"id": 1, "conclusion": "failure", "head_sha": HEAD}],
+                            issues=[issue(2, "feature", title="bad\x1b[31m\ntitle")])
+        out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(0, status.main(["--repo", "o/r"], github))
+        out.seek(0)
+        text = out.read()
+        self.assertLess(text.index("60 release"), text.index("PR #5"))
+        self.assertNotIn("\x1b", text)
+
+    def test_only_get_calls_are_made(self):
+        calls = []
+
+        def fake(self, *cmd, stdin=None):
+            calls.append(cmd)
+            return '{"workflow_runs": []}' if "actions/" in cmd[-1] else "[]"
+
+        with mock.patch.object(status.GitHub, "_run", fake):
+            status.collect(status.GitHub("o/r"))
+        self.assertEqual(4, len(calls))
+        self.assertFalse([c for c in calls if {"POST", "PATCH", "PUT", "DELETE", "-f", "-F"} & set(c)])
+
+
+if __name__ == "__main__":
+    unittest.main()
