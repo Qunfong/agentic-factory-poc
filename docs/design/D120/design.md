@@ -28,9 +28,14 @@ come from the proposal drawing `docs/design/inputs/meter-health.png`, which is p
   readings into `MeterService` ([proposed-meter-service-storage](../../adr/proposed-meter-service-storage.md))
   is still not built.
 - **"Latest" is already defined.** `GET /readings/latest` picks the reading with the greatest
-  `takenAt`. When two readings have the same `takenAt`, the one posted last wins. `GET /readings`
-  sorts by `takenAt` and keeps insertion order for ties. Health should use the same order. If it
-  did not, "latest" would mean two different readings in two endpoints.
+  `takenAt`. A meter cannot hold two readings with the same `takenAt`: an equal repost returns 200
+  and stores nothing, another `kwh` returns 409. So "latest" and "the 10 before it" are unambiguous
+  by `takenAt` alone.
+- **Input limits and store cap (F142).** `kwh` has at most 12 integer digits and 30 decimal places,
+  `id` and `meterId` at most 64 characters, `takenAt` lies in
+  `0000-01-01T00:00:00Z`..`9999-12-31T23:59:59Z`, and the store holds at most
+  `meter.limits.max-readings` readings (default 10000). The SPIKE sum therefore cannot overflow and
+  one request scans a bounded store. A `takenAt` far in the future is still accepted.
 - **Readings are interval kWh, not counter values.** `GET /meters/{id}/consumption` adds up
   `kwh`, so the SPIKE rule compares like with like. A cumulative register would make every reading
   look like a spike.
@@ -40,8 +45,8 @@ come from the proposal drawing `docs/design/inputs/meter-health.png`, which is p
   That endpoint reports whether the *service* is up. `GET /meters/health` reports on the *meters*.
   The two are unrelated even though the names are similar (see Alternative D).
 - **Path overlap:** `GET /meters/{id}` exists. Spring prefers the literal `/meters/health` over the
-  template, so after this change a meter registered with the id `health` can no longer be fetched
-  through `GET /meters/{id}`. `POST /meters` accepts that id today (Open question 1).
+  template, so a meter with the id `health` could no longer be fetched. `POST /meters` accepts that
+  id today (decision 1).
 
 ## The problem
 
@@ -133,26 +138,25 @@ them, along with the consumption mapping, and both of the proposed storage ADRs 
 Rejected: C (wrong path, changes an existing contract) and D (it mixes up device health with
 service health).
 
-Choices the recommendation makes, which a human can overturn at sign-off:
+Choices the recommendation makes (see also "Decisions"):
 
 - **Response shape:** a JSON array with one entry per registered meter, ordered by id ascending
   (the same order as `GET /meters`): `{"meterId": "...", "statuses": [...]}`. `statuses` is either
   exactly `["OK"]` or a non-empty subset of `["SILENT", "SPIKE"]` in that fixed order. A list, not a
   single value, because the drawing says a meter can be both. `OK` is spelled out rather than
   shown as an empty list, because the drawing shows OK as a status the operator sees. When no meter
-  is registered, the answer is `[]`. Meters that only have readings under an unregistered id do not
-  appear, because the evaluator lists meters from the registry.
-- **"Latest" and "the 10 before it"** use the reading order of `GET /readings`: by `takenAt`, ties
-  in insertion order. The 10 readings before the latest are the ten immediately before it in that
+  is registered, the answer is `[]`.
+- **"Latest" and "the 10 before it"** are ordered by `takenAt`, over the meter's readings that are
+  not dated after "now". The 10 readings before the latest are the ten immediately before it in that
   order. Older readings are ignored.
 - **Boundaries are strict, as drawn.** SILENT means `takenAt` is *more than* 24 h before the moment
   the request is evaluated, so a reading exactly 24 h old is not silent. SPIKE means latest kWh
-  *greater than* 3 × the mean, so exactly 3 × is not a spike. The mean is computed exactly (decimal,
-  no rounding before the comparison), because `kwh` is a `BigDecimal`.
+  *greater than* 3 x the mean, so exactly 3 x is not a spike. The comparison is exact
+  (`latest x 10 > 3 x sum` in `BigDecimal`), with no rounding.
 - **"Now"** is read once per request, so every meter in one response is judged against the same
   instant. How the time is read must not add a bean that existing `ReadingController` slices
-  lack. Hidden scenarios will post readings relative to the real clock (for example now − 25 h and
-  now − 1 h), so the ACs avoid exact-boundary cases that cannot be tested without a fake clock.
+  lack. Scenarios post readings relative to the real clock (for example now - 25 h and
+  now - 1 h), so the ACs avoid exact-boundary cases that cannot be tested without a fake clock.
 - **No query filter** (`?status=SILENT`) and **no single-meter variant**
   (`GET /meters/{id}/health`) in this round. Both are cheap to add later, and neither is in the
   drawing.
@@ -184,37 +188,29 @@ a value to `statuses` and does not change the contract.
 ## Proposed features
 
 - GET /meters/health lists every registered meter as OK or SILENT
-  AC-1: GET /meters/health returns 200 with a JSON array holding one object {"meterId", "statuses"} per registered meter, ordered by meterId ascending, and [] when no meter is registered; readings stored under an unregistered meter id never produce an entry.
-  AC-2: A registered meter with no readings, or whose latest reading (greatest takenAt) is more than 24 hours before the request, for example 25 hours, has statuses ["SILENT"].
-  AC-3: A registered meter whose latest reading is less than 24 hours before the request, for example 1 hour, has statuses ["OK"], even if it also has readings older than 24 hours.
-  AC-4: GET /meters/{id} for any id other than health, GET /meters and every existing /readings endpoint behave exactly as before.
+  AC-1: GET /meters/health returns 200 with a JSON array that holds exactly one object {"meterId": "<id>", "statuses": [...]} for every registered meter, the objects ordered by meterId ascending.
+  AC-2: A registered meter with no readings, or whose latest reading (greatest takenAt that is not after the request) is more than 24 hours old, for example 25 hours, has statuses ["SILENT"].
+  AC-3: A registered meter whose latest reading is less than 24 hours old, for example 1 hour, has statuses ["OK"], also when it has older readings from more than 24 hours ago.
+  AC-4: A reading dated after the request, for example 48 hours ahead, is ignored: a meter with only such a reading, or with such a reading and one 25 hours old, has statuses ["SILENT"].
+  AC-5: POST /meters with id "health" returns 400 with type /problems/validation-failed and an errors entry for field "id", and registers no meter.
 - GET /meters/health also flags SPIKE when the latest reading exceeds 3 x the mean of the 10 before it
-  AC-1: A meter whose latest reading (by takenAt, ties broken by the order the readings were posted) has kwh greater than 3 x the exact mean kwh of the 10 readings immediately before it includes "SPIKE" in statuses; a latest kwh of exactly 3 x that mean does not.
-  AC-2: A meter with fewer than 10 readings before its latest one never includes "SPIKE", however large the latest kwh is.
-  AC-3: Only the 10 readings immediately before the latest count toward the mean; readings older than those 10 do not change the result.
-  AC-4: A meter that is both silent and spiking has statuses ["SILENT", "SPIKE"] in that order, and "OK" never appears together with another status.
+  AC-1: A meter with 10 readings of 1 kWh and a later one (greatest takenAt, whatever the posting order) of 3.1 kWh 1 hour ago has statuses ["SPIKE"]; with exactly 3 kWh as that latest reading it has statuses ["OK"].
+  AC-2: A meter with fewer than 10 readings before its latest one never includes "SPIKE", for example 9 readings of 1 kWh followed by one of 100 kWh gives statuses ["OK"].
+  AC-3: Only the 10 readings immediately before the latest (by takenAt) count: one reading of 1000 kWh, then 10 of 1 kWh, then a latest of 4 kWh gives statuses ["SPIKE"]; a reading dated after the request never counts.
+  AC-4: A meter with 10 readings of 1 kWh and a latest reading of 10 kWh that is 25 hours old has statuses ["SILENT", "SPIKE"] in that order, and "OK" never appears together with another status.
 
-## Open questions
+## Decisions
 
-1. **What happens to a meter with the id `health`?** With `GET /meters/health` in place, that
-   meter can no longer be fetched through `GET /meters/{id}`. The options are: (a) accept and
-   document the shadowing, (b) reject `health` in `POST /meters` (this changes an existing
-   endpoint's behaviour, and existing tests or scenarios might register arbitrary ids), or
-   (c) move the endpoint to a path that cannot collide, such as `GET /meter-health`, which departs
-   from the drawing. The recommendation assumes (a), and AC-4 of the first feature excludes `health`
-   for that reason. This needs a human call.
-2. **A spike over a mean of zero.** If the 10 earlier readings are all 0 kWh, the rule as drawn
-   makes *any* positive latest reading a SPIKE (anything > 3 × 0). That is literally correct, and
-   it may even be what an operator wants (a dead meter coming back to life), but it may also be
-   noise. Keep the literal rule, or add a minimum absolute kWh? The drawing says the limits are fixed
-   and not configurable, so this design does not invent a threshold.
-3. **Readings dated in the future.** `POST /readings` accepts any `takenAt`. One reading with a
-   future timestamp becomes "latest" and keeps the meter OK until that time passes, even if the
-   meter has gone quiet. It also becomes the reading that is checked for SPIKE. Should health ignore
-   future-dated readings, treat them as they come (the literal rule, assumed here), or should
-   `POST /readings` reject them? The last option is a change to an existing endpoint.
-4. **"Latest" by measurement time or by arrival time.** This design uses `takenAt`, to match
-   `GET /readings/latest`. A gateway that sends a late batch of old readings therefore does not
-   make a meter look alive. If operators instead mean "the gateway has not delivered anything for
-   24 h", the answer is arrival time, which the store does not record today. That would need a new
-   field and is out of scope unless a human says otherwise.
+Taken on the maintainer's instruction to pick a default for every open choice. Merging this design
+accepts them. Each can be changed by editing this file before the merge.
+
+| # | Choice | Decision | Why | Rejected |
+| - | ------ | -------- | --- | -------- |
+| 1 | A meter with id `health` | `POST /meters` rejects exactly `health` (400, field `id`), in the first feature | No registered resource is ever unreachable; the store is in memory, so there is no old data to migrate | Shadowing it; moving to `/meter-health`, which departs from the drawing |
+| 2 | Readings dated after "now" | Health ignores them for SILENT and SPIKE | `takenAt` may be as late as year 9999, and one bad timestamp would keep a dead meter OK for good | The literal rule; rejecting them in `POST /readings`, which changes an existing endpoint |
+| 3 | "Latest" by measurement or arrival time | `takenAt` | Matches `GET /readings/latest`; arrival time is not stored | A new stored field |
+| 4 | Spike over a mean of zero | Keep the literal rule: any positive latest reading is a SPIKE | The drawing fixes the limits; no invented threshold | A minimum absolute kWh |
+| 5 | Existing tests | Not changed by anyone | Recommendation A needs no change to them | Moving the readings first |
+
+Consequences of decision 2: `GET /readings/latest` can return a future reading that health ignores,
+and a gateway whose clock runs ahead has its newest reading ignored until that moment passes.

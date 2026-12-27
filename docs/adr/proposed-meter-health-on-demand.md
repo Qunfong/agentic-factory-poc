@@ -29,11 +29,14 @@ slices make moving the readings a protected change (see the F115 ADR).
    `["SILENT", "SPIKE"]` in that order.
 2. Nothing is stored, cached or scheduled. Each request judges every meter against a single
    "now" read at the start of that request.
-3. "Latest" and "the 10 before it" use the reading order of `GET /readings`: `takenAt` ascending,
-   ties in insertion order. This matches `GET /readings/latest`.
+3. "Latest" and "the 10 before it" are ordered by `takenAt`, over the meter's readings that are not
+   dated after "now". A meter never holds two readings with one `takenAt` (409 on a different
+   `kwh`), so no tie-break is needed. `GET /readings/latest` keeps including future readings.
 4. The limits (24 h, factor 3, window 10) are constants in code, not configuration.
 5. No new bean is added for the rule or for the time source, so existing `ReadingController` test
-   slices keep starting unchanged.
+   slices keep starting unchanged. No existing test changes.
+6. `POST /meters` rejects the id `health` with 400 `/problems/validation-failed` on field `id`, so
+   no registered meter is shadowed by the new path.
 
 ## Alternatives
 
@@ -53,10 +56,10 @@ slices make moving the readings a protected change (see the F115 ADR).
 
 - `ReadingController` serves a second path family under `/meters`. Scenarios for this endpoint
   must slice `ReadingController` (or all controllers) and import `MeterService`.
-- Every request scans all readings once. That is fine for an in-memory POC store, but it becomes
-  a reason to revisit if the store grows large.
-- `GET /meters/health` shadows `GET /meters/{id}` for a meter whose id is `health`. How to handle
-  that is open (D120 Open question 1).
+- Every request scans all readings once. The F142 cap (default 10000 readings) bounds that
+  scan; the meter registry has no cap, so the response grows with it.
+- `health` stops being a valid meter id.
+- A gateway whose clock runs ahead has its newest reading ignored until that moment passes.
 - Because results depend on the real clock, tests and hidden scenarios use clear offsets (hours)
   and avoid the exact 24 h boundary.
 - When the readings move into a service (the F7 proposal or a `ReadingStore`), this mapping and the
