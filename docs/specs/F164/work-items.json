@@ -1,0 +1,19 @@
+[
+  {
+    "id": "WI-1",
+    "title": "GET /meters/{id}/cost?month=YYYY-MM in billing.CostController: Europe/Amsterdam month and day/night bands, exact BigDecimal priced from the applicable tariff version, total rounded HALF_UP once, money as decimal strings; 400 bad month, 404 unknown meter, 422 /problems/no-tariff for unpriced types and months before the first version; readings read through a new ReadingSource interface on ReadingController",
+    "ac_ids": ["AC-F164-1", "AC-F164-2", "AC-F164-3", "AC-F164-4"],
+    "paths": [
+      "app/src/main/java/com/example/meter/ReadingSource.java",
+      "app/src/main/java/com/example/meter/ReadingController.java",
+      "app/src/main/java/com/example/meter/billing/Tariffs.java",
+      "app/src/main/java/com/example/meter/billing/MonthlyCost.java",
+      "app/src/main/java/com/example/meter/billing/NoTariffException.java",
+      "app/src/main/java/com/example/meter/billing/CostController.java",
+      "app/src/test/java/com/example/meter/billing/MonthlyCostTest.java",
+      "app/src/test/java/com/example/meter/billing/CostControllerTest.java",
+      "README.md"
+    ],
+    "depends_on": []
+  }
+]
