@@ -123,6 +123,10 @@ tools/prepublish_check.sh --deny-list ~/private/deny-list.txt --repo path/to/clo
 - **Local (devcontainer or your machine with Claude Code):** write and test skills, prompts and charters; run one builder by hand on a branch.
 - **Cloud (GitHub Actions):** every factory run. Only there do you get ephemeral runners, scoped secrets per job, run records and required checks.
 
+## Demo deploy
+
+For a free public demo outside the release gate, see [docs/deploy-vercel.md](docs/deploy-vercel.md).
+
 ## POC shortcuts (fix before production)
 
 | Shortcut | Production form |
