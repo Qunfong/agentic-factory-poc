@@ -71,7 +71,7 @@ Three families are available: Anthropic (via the subscription, and only inside c
 - **Pin Azure.** Set the `gpt-5` deployment's upgrade option to `NoAutoUpgrade` (`az cognitiveservices account deployment create ... --version-upgrade-option NoAutoUpgrade`, same name, model and version). `OnceNewDefaultVersionAvailable` breaks reproducible runs.
 - **Known weakness, accept for the POC.** `gpt-5` is both the tester and a verifier/reviewer. Add it as a line in the risk section of the README, not as a block.
 - **Rate limits.** Capacity 50 (= 50K TPM). LiteLLM must retry with backoff on 429 and report a rate-limit failure as `infra-failure`, never as a review pass.
-- Ignore `ai-services-qun-us`.
+- Ignore `<other-azure-resource>`.
 
 ## Q7 + Q9: history → Qun's decision: **fresh repo from a snapshot**
 No rewrite and no force pushes. When briefs 004–007 and 009 have been merged into `master`:
@@ -434,7 +434,7 @@ Seen in STATUS. Marked proven in `docs/design/factory-flow.md`: 20-breakdown ([4
 - Next rows wanted in STATUS: 30-build rerun (publish-code), the `wi-22` PR, its 40-verify (acceptance with `AC-F16-1` in scope, egress block and probes), 50-review (Azure verifier only counts with ≥ 1 finding), 60-release (staging green, production red per ADR-0014).
 
 ## Three reviewer families with Grok (Qun, 2026-11-12)
-Qun deployed `grok-4.7` (xAI) on `ai-services-qun` and wants reviews by three models, keeping the most agreed feedback. New brief `collab/briefs/018-three-family-review-consensus.md`: Gemini + gpt-5 + Grok, strong = 2 of 3, single-source findings checked by another family and never dropped silently. **Start after the first fully green run**, together with brief 015. Do not use the key Qun pasted in chat; wait until he has regenerated it (top).
+Qun deployed `grok-4.7` (xAI) on `<azure-resource>` and wants reviews by three models, keeping the most agreed feedback. New brief `collab/briefs/018-three-family-review-consensus.md`: Gemini + gpt-5 + Grok, strong = 2 of 3, single-source findings checked by another family and never dropped silently. **Start after the first fully green run**, together with brief 015. Do not use the key Qun pasted in chat; wait until he has regenerated it (top).
 
 ## Brief 018: start now (Qun, 2026-11-12)
 Qun: "add and implement". Start brief 018 now, on a branch `brief-018` off `master`. Grok uses the regenerated resource key in `AZURE_OPENAI_API_KEY` and the variable `AZURE_AI_V1_ENDPOINT`, which Qun sets with the commands Cowork gave him. Before CI: set the `grok-4.7` deployment to `NoAutoUpgrade`, record model and version in STATUS, and make one smoke call with the key from env. Only after Qun has regenerated the key; check that the secret's `updated_at` is later than now.
@@ -474,19 +474,19 @@ Changed in brief 019, decision 5. A maintainer explicitly asks for every revisio
 
 ## Grok latency (Cowork, 2026-11-13)
 Grok runs on Azure AI Services (Foundry), deployment `grok-4.7`. One review call took 239 s for 489 output tokens, which points at long hidden reasoning, not at the network. Foundry offers Grok as separate reasoning and non-reasoning models rather than a `reasoning_effort` setting; for Grok 4 Fast and 4.1 Fast they are separate deployments.
-- Claude Code: list the Grok models this resource can deploy (`az cognitiveservices account list-models -n ai-services-qun -g Qun-zijn-Speeltuin`, filter on xAI). Report in STATUS: names, versions, reasoning or non-reasoning, and whether `grok-4.7` accepts a `reasoning_effort` parameter (one test call; report the error if not). No new deployment without Qun's yes (cost).
+- Claude Code: list the Grok models this resource can deploy (`az cognitiveservices account list-models -n <azure-resource> -g <resource-group>`, filter on xAI). Report in STATUS: names, versions, reasoning or non-reasoning, and whether `grok-4.7` accepts a `reasoning_effort` parameter (one test call; report the error if not). No new deployment without Qun's yes (cost).
 - First prove #34 (480 s limit) with a rerun of 50-review on #29 after the Gemini quota resets.
 - Then measure latency per candidate on #29's diff, and include it in the brief 015 evaluation. Pick the fastest Grok variant whose findings hold up, not the fastest overall.
 
 ## Gemini → DeepSeek (Qun, 2026-11-13)
-Qun: replace Gemini with DeepSeek. New brief `collab/briefs/020-deepseek-replaces-gemini.md`. **Start now**, before brief 015. It fixes the incomplete reviews caused by the free Gemini quota. Reviewers become gpt-5 + Grok + DeepSeek, all on `ai-services-qun` with one key; the merge model becomes gpt-5. Qun approved the cost of one DeepSeek deployment (newest stable chat model, `NoAutoUpgrade`). Red tier keeps `needs-human-review` until Qun decides otherwise.
+Qun: replace Gemini with DeepSeek. New brief `collab/briefs/020-deepseek-replaces-gemini.md`. **Start now**, before brief 015. It fixes the incomplete reviews caused by the free Gemini quota. Reviewers become gpt-5 + Grok + DeepSeek, all on `<azure-resource>` with one key; the merge model becomes gpt-5. Qun approved the cost of one DeepSeek deployment (newest stable chat model, `NoAutoUpgrade`). Red tier keeps `needs-human-review` until Qun decides otherwise.
 
 ## Brief 020: DeepSeek deployment name (Qun, 2026-11-13)
 Qun deployed DeepSeek himself: deployment **`DeepSeek-V4.1-Flash-1017`** on Azure AI Services. Claude Code:
-- Confirm it is on `ai-services-qun` (`az cognitiveservices account deployment list -n ai-services-qun -g Qun-zijn-Speeltuin`). If yes, use `AZURE_OPENAI_API_KEY` + `AZURE_AI_V1_ENDPOINT` as for Grok. If it is on another resource, use `AZURE_DEEPSEEK_API_KEY` + `AZURE_DEEPSEEK_ENDPOINT`, which Qun sets with Cowork's commands.
+- Confirm it is on `<azure-resource>` (`az cognitiveservices account deployment list -n <azure-resource> -g <resource-group>`). If yes, use `AZURE_OPENAI_API_KEY` + `AZURE_AI_V1_ENDPOINT` as for Grok. If it is on another resource, use `AZURE_DEEPSEEK_API_KEY` + `AZURE_DEEPSEEK_ENDPOINT`, which Qun sets with Cowork's commands.
 - Record model name, version, SKU, capacity and upgrade option in STATUS. Set `NoAutoUpgrade` if it isn't already. Check that it is a GA model, not a preview; if it is a preview, say so in STATUS and keep it (Qun chose it), and note it in ADR-0016.
 - `models.yaml`: `deepseek: {model: openai/DeepSeek-V4.1-Flash-1017, ...}`. Measure one call on #29's diff and set `timeout_s` with margin.
-- Confirmed by Qun (deployment list on `ai-services-qun`): deployment `DeepSeek-V4.1-Flash-1017`, model `DeepSeek-V4.1-Flash-1017`, version `2026-10-17`. It is on the same resource, so use `AZURE_OPENAI_API_KEY` + `AZURE_AI_V1_ENDPOINT`; no new secret or variable. Still set `NoAutoUpgrade` and record SKU and capacity.
+- Confirmed by Qun (deployment list on `<azure-resource>`): deployment `DeepSeek-V4.1-Flash-1017`, model `DeepSeek-V4.1-Flash-1017`, version `2026-10-17`. It is on the same resource, so use `AZURE_OPENAI_API_KEY` + `AZURE_AI_V1_ENDPOINT`; no new secret or variable. Still set `NoAutoUpgrade` and record SKU and capacity.
 
 ## Brief 020 built on `brief-020` (Cowork, 2026-11-13, after `bf6adaf`)
 - Seen `741f195` and `bf6adaf` on `brief-020`; no STATUS row or PR yet. Open the PR, and add a STATUS row with the DeepSeek deployment (version `2026-10-17`, GlobalStandard, capacity 20, `NoAutoUpgrade`, **Preview** in the catalog), the smoke call and then the 50-review rerun on #29 with 3 of 3 answering. That run is the acceptance of both brief 018 and brief 020, and the "Proven" cell of 50-review.

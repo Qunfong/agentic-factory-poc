@@ -121,6 +121,15 @@ public class MeterProblemHandler extends ResponseEntityExceptionHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT).contentType(MediaType.APPLICATION_PROBLEM_JSON).body(problem);
     }
 
+    @ExceptionHandler
+    ResponseEntity<ProblemDetail> storeFull(ReadingStoreFullException e) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.INSUFFICIENT_STORAGE, e.getMessage());
+        problem.setType(URI.create("/problems/store-full"));
+        problem.setTitle("Reading store full");
+        fillDetail(problem);
+        return ResponseEntity.status(HttpStatus.INSUFFICIENT_STORAGE).contentType(MediaType.APPLICATION_PROBLEM_JSON).body(problem);
+    }
+
     private static void fillDetail(ProblemDetail problem) {
         if (problem.getDetail() == null) {
             problem.setDetail(problem.getTitle());
