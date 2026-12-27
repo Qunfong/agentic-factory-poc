@@ -750,4 +750,7 @@ Open:
 
 - The tester job installs `/usr/local/bin/sandbox-mvn` from the workflow commit, as the builder job does. `tools/tester_loop.py` starts only that path and refuses a wrapper that resolves inside the checkout. A local run of the loop now needs the wrapper installed there.
 - The tester's Maven timeout now covers the wrapper's deadline plus its cleanup. Build output is read into a bounded tail.
-- Not done: checking the deny rules of `30-build.yml`, `08-design.yml` and `10-spec.yml` against the real Claude Code CLI. The local login has expired. Also open from that: whether an unlisted command can run, and whether design and spec writers should deny `Bash` as a whole.
+- Design and spec writers now deny `Bash` as a whole.
+- Deny rules checked against Claude Code 2.1.318 on Windows with a small model (CI installs 2.1.345): the Bash, Write and Read denials held. With `Bash` denied, neither `Bash` nor `Monitor` is offered, and a subagent ran no command.
+- A command in neither list can run when the CLI judges it read-only. Writes, interpreters, variable expansion and Bash reads outside the folder were refused. This still applies to the builder, which needs `Bash`; a deny list cannot close it.
+- Not verified: the `//proc` read rule (no such path on Windows), and whether CI honours the project allow list (an untrusted folder ignores it locally; results were the same with it added).

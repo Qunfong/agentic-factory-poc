@@ -290,6 +290,13 @@ class ClaudeAgentShellTest(unittest.TestCase):
                     if str(step.get("uses", "")).startswith("anthropics/claude-code-action@"):
                         yield f"{path.name}:{job_id}", step["with"]["claude_args"]
 
+    def test_the_writers_that_need_no_shell_are_denied_the_whole_tool(self):
+        writers = {name: args for name, args in self.claude_steps() if not name.startswith("30-build.yml")}
+        self.assertEqual(len(writers), 2)
+        for name, args in writers.items():
+            with self.subTest(name):
+                self.assertIn("Bash", args.partition('--disallowedTools "')[2].partition('"')[0].split(","))
+
     def test_every_claude_agent_is_denied_every_shell_grant_of_the_project_settings(self):
         settings = json.loads((ROOT / ".claude/settings.json").read_text(encoding="utf-8"))
         granted = [re.split(r"[ :)]", g[len("Bash("):])[0] for g in settings["permissions"]["allow"]
