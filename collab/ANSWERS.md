@@ -969,3 +969,22 @@ State seen: master `056852f` (was `dee6aa3`; one new commit: F121 WI-1, PR #131 
 
 ### Next run (one step each)
 - Step 3 remainder: R6 evidence on `60-release.yml`; then step 5 (brief 019).
+
+
+## Cowork run 2026-12-27 c (catch-up step 3 remainder: R6 evidence; master `de849d6`)
+State seen: master `de849d6` (was `dee6aa3`; commits incl. #128 F119, #131 F121, #132-#135). Open PRs #136, #137, #138; issues #68, #119-#124, #136-#138. Not read this run: new QUESTIONS/STATUS sections, brief 019, content of #136-#138 beyond title and file list.
+
+**Closed with evidence**
+- **N1 PR #128 and #131 are merged** (F119 as `dd7f87d`, F121 as `056852f`). The #128 conflict (F21/F33 tests vs idempotent POST) was resolved by a maintainer test fix; the merge record is a `solo-merge` marker (class E1, head `3b76736`, reason "maintainer pushed test fix for the new idempotency rule"). So the earlier "Waiting for Qun" item on #128 is settled. The #131 `acceptance` digest-mismatch is no longer blocking; cause not investigated.
+
+**Open**
+- **A1 R6 stays open.** On master `de849d6`, `.github/workflows/60-release.yml` job `production` (line 81) has `environment: production` and a fail-closed reviewer check, but no `concurrency`, no `timeout-minutes` and no `wait-timer`; `grep concurrency` in the file finds nothing. A pending approval therefore waits the GitHub default of 30 days, and a second release can queue behind it. Cowork cannot read the environment settings (API path refused by the proxy), so the reviewer rule itself is not verified from here.
+  Proposed fix (protected change, `.github/**`, for Qun or a work item): `concurrency: {group: production-release, cancel-in-progress: false}` at job level and `timeout-minutes` on the approval-bound job.
+- **N2 PR #136 (pin actions to SHAs), #137 (sandboxed Maven), #138 (open-source prep)** are open and not reviewed yet. #137 touches `.github/workflows/30-build.yml` and `tools/` (security path): review next, ahead of #136. #138 adds LICENSE/SECURITY/NOTICE: check that no secret or internal host name lands in a public repo before merge.
+
+**Waiting for Qun**
+- Decide R6 fix: add `concurrency` + `timeout-minutes` to the `production` job (see A1).
+- Merge or reject #136-#138 after review; #138 is a publication decision.
+
+### Next run (one step each)
+- Review PR #137 (sandbox), then #136, then step 3 R1/R3/R5 and brief 013 A1/A2.
