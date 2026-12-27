@@ -1,0 +1,108 @@
+diff --git a/.github/workflows/40-verify.yml b/.github/workflows/40-verify.yml
+index a24df8e..7ac0748 100644
+--- a/.github/workflows/40-verify.yml
++++ b/.github/workflows/40-verify.yml
+@@ -26,6 +26,27 @@ jobs:
+     steps:
+       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+         with: {fetch-depth: 0, persist-credentials: false}
++      - name: SAST (Semgrep CE, pinned image, pinned p/java rules, no network in the scanner, Q51)
++        # The Semgrep Rules License forbids redistributing p/java, so the rules are fetched by sha256, not vendored.
++        # A new upstream ruleset fails this step until its digest is bumped through a protected change.
++        env:
++          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
++          SEMGREP_IMAGE: semgrep/semgrep:1.182.1@sha256:451b3d875c00dac7ed5db5293e584a07de11449a409c10b3c2d2652f429630b6
++          SEMGREP_RULES_URL: https://semgrep.dev/c/p/java
++          SEMGREP_RULES_SHA256: 688764191e3b6f6ac9b6901af129077868656d3e8620b8f22913dfe493f95166
++        run: |
++          [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no base commit to take the canonicalizer from"; exit 1; }
++          install -d "$RUNNER_TEMP/semgrep" "$RUNNER_TEMP/base"
++          git show "$BASE_SHA:tools/requirements.txt" > "$RUNNER_TEMP/base/requirements.txt"
++          git show "$BASE_SHA:tools/canonical_semgrep_rules.py" > "$RUNNER_TEMP/base/canonical_semgrep_rules.py"
++          python3 -I -m venv "$RUNNER_TEMP/base/venv"
++          "$RUNNER_TEMP/base/venv/bin/python" -I -m pip install -q --require-hashes --only-binary=:all: -r "$RUNNER_TEMP/base/requirements.txt"
++          curl -fsSL -o "$RUNNER_TEMP/semgrep-fetched" "$SEMGREP_RULES_URL"
++          "$RUNNER_TEMP/base/venv/bin/python" -I "$RUNNER_TEMP/base/canonical_semgrep_rules.py" "$RUNNER_TEMP/semgrep-fetched" "$RUNNER_TEMP/semgrep/java.yml"
++          echo "$SEMGREP_RULES_SHA256  $RUNNER_TEMP/semgrep/java.yml" | sha256sum -c - || { echo "::error::semgrep ruleset digest changed: bump required"; exit 1; }
++          docker run --rm --network none \
++            -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/semgrep:/rules:ro" "$SEMGREP_IMAGE" \
++            semgrep scan --metrics off --disable-version-check --config /rules/java.yml --error app/src/main
+       - name: Workflow security policy (briefs 004, 006)
+         run: |
+           pip install -q --require-hashes --only-binary=:all: -r tools/requirements.txt
+@@ -70,21 +91,6 @@ jobs:
+             -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' \
+             -v "$GITHUB_WORKSPACE:/repo:ro" "$GITLEAKS_IMAGE" \
+             git /repo --log-opts="$BASE_SHA..$HEAD_SHA" --redact --no-banner --exit-code 1
+-      - name: SAST (Semgrep CE, pinned image, pinned p/java rules, no network in the scanner, Q51)
+-        # The Semgrep Rules License forbids redistributing p/java, so the rules are fetched by sha256, not vendored.
+-        # A new upstream ruleset fails this step until its digest is bumped through a protected change.
+-        env:
+-          SEMGREP_IMAGE: semgrep/semgrep:1.182.1@sha256:451b3d875c00dac7ed5db5293e584a07de11449a409c10b3c2d2652f429630b6
+-          SEMGREP_RULES_URL: https://semgrep.dev/c/p/java
+-          SEMGREP_RULES_SHA256: 688764191e3b6f6ac9b6901af129077868656d3e8620b8f22913dfe493f95166
+-        run: |
+-          install -d "$RUNNER_TEMP/semgrep"
+-          curl -fsSL -o "$RUNNER_TEMP/semgrep-fetched" "$SEMGREP_RULES_URL"
+-          python3 tools/canonical_semgrep_rules.py "$RUNNER_TEMP/semgrep-fetched" "$RUNNER_TEMP/semgrep/java.yml"
+-          echo "$SEMGREP_RULES_SHA256  $RUNNER_TEMP/semgrep/java.yml" | sha256sum -c - || { echo "::error::semgrep ruleset digest changed: bump required"; exit 1; }
+-          docker run --rm --network none \
+-            -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/semgrep:/rules:ro" "$SEMGREP_IMAGE" \
+-            semgrep scan --metrics off --disable-version-check --config /rules/java.yml --error app/src/main
+       - name: Semgrep ruleset ID manifest matches the pinned digest (Q59 option c)
+         # This catches an honest re-pin going stale, not a malicious one: both values are read
+         # from this PR's own checkout, so a PR could change them together (Q62). It is not meant
+diff --git a/docs/adr/0009-supply-chain-pinning.md b/docs/adr/0009-supply-chain-pinning.md
+index 4040915..6dad269 100644
+--- a/docs/adr/0009-supply-chain-pinning.md
++++ b/docs/adr/0009-supply-chain-pinning.md
+@@ -12,7 +12,7 @@
+ - actionlint 1.7.12 and shellcheck v0.11.0 are sha256-checked downloads.
+ - gitleaks `v8.24.0` and Semgrep `1.182.1` run as digest-pinned images with `--network none`.
+ - Python requirements are hash-pinned and installed with `--require-hashes`. `tools/pin_requirements.py` refuses versions younger than **14 days**; exceptions go only through a committed `tools/young-pins.txt` (a red path).
+-- The Semgrep `p/java` rules are fetched at run time, rewritten to one canonical form (`tools/canonical_semgrep_rules.py`) and checked against a pinned sha256. The registry serves the same rules as YAML or JSON depending on which client filled its CDN cache, so the pin covers the rules, not the wire bytes. The scanner reads the canonical file, so nothing outside the digest reaches it. They are not vendored, because the Semgrep Rules License forbids redistribution (Q55).
++- The Semgrep `p/java` rules are fetched at run time, rewritten to one canonical form (`tools/canonical_semgrep_rules.py`) and checked against a pinned sha256. The registry serves the same rules as YAML or JSON depending on which client filled its CDN cache, so the pin covers the rules, not the wire bytes. The scanner reads the canonical file, so nothing outside the digest reaches it. The canonicalizer and its requirements come from the base commit, and the scan is the first step of `static`, before any code of the PR runs. A change to the canonicalizer therefore takes effect only after it is merged. They are not vendored, because the Semgrep Rules License forbids redistribution (Q55).
+ - Release builds without a Maven cache. Agent jobs have no cache.
+ 
+ ## Consequences
+diff --git a/tools/tests/test_semgrep_step.py b/tools/tests/test_semgrep_step.py
+new file mode 100644
+index 0000000..5e976b1
+--- /dev/null
++++ b/tools/tests/test_semgrep_step.py
+@@ -0,0 +1,35 @@
++import pathlib, re, unittest
++
++import yaml
++
++WORKFLOW = pathlib.Path(__file__).resolve().parents[2] / ".github" / "workflows" / "40-verify.yml"
++BASE = "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}"
++
++
++class SemgrepStepTest(unittest.TestCase):
++    def setUp(self):
++        self.steps = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["static"]["steps"]
++        self.scan = next(s for s in self.steps if "semgrep scan" in s.get("run", ""))
++
++    def test_no_code_from_the_checkout_runs_before_the_scan(self):
++        self.assertEqual(self.steps.index(self.scan), 1)
++        self.assertTrue(self.steps[0]["uses"].startswith("actions/checkout@"))
++
++    def test_every_tools_file_comes_from_the_base_commit(self):
++        run = self.scan["run"]
++        self.assertIn('git show "$BASE_SHA:tools/canonical_semgrep_rules.py"', run)
++        self.assertEqual([], re.findall(r"(?<!\$BASE_SHA:)\btools/\S+", run))
++        self.assertEqual(self.scan["env"]["BASE_SHA"], BASE)
++
++    def test_a_missing_base_commit_fails_instead_of_reading_the_checkout_index(self):
++        run = self.scan["run"]
++        self.assertLess(run.index('[[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]'), run.index("git show"))
++
++    def test_python_never_imports_from_the_checkout(self):
++        calls = re.findall(r"(?:python3|/bin/python)\"?\s+(\S+)", self.scan["run"])
++        self.assertTrue(calls)
++        self.assertEqual({"-I"}, set(calls))
++
++
++if __name__ == "__main__":
++    unittest.main()

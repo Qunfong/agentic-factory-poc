@@ -48,3 +48,19 @@ git apply collab/proposals/semgrep-canonical-digest.patch
 ```
 
 If `static` then reports a changed digest, the rules changed upstream since 2026-12-27: bump as usual.
+
+## Follow-up: canonicalizer from the base commit (review finding on PR 156)
+
+The applied patch runs `tools/canonical_semgrep_rules.py` from the PR checkout before the digest check, after other steps that already run PR code. A change under `tools/` could therefore decide what the scanner reads.
+
+`semgrep-base-canonicalizer.patch` makes the scan the first step of `static` and takes the canonicalizer and `tools/requirements.txt` from the base commit, into a separate venv, run with `python -I`. `github.workflow_sha` is not used: on a pull request it is the merge commit, which contains the PR.
+
+Order: merge the tool alone first (branch `semgrep-canonicalizer`), because the base must contain it. Then apply the patch on this branch and push. Until the tool is on `master`, the patched step fails closed.
+
+Limit: a pull request still supplies its own workflow file. Review of `.github/**` and `tools/**` remains the control against that.
+
+Checked on a throwaway copy: the new tests fail without the workflow change and pass with it, `check_workflow_policy.py` reports 0 violations, all 562 tool tests pass. Not run: the step itself, locally or in Actions.
+
+```powershell
+git apply collab/proposals/semgrep-base-canonicalizer.patch
+```
