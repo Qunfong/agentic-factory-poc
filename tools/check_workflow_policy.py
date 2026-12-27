@@ -537,19 +537,30 @@ def build_dispatchers_are_authorized(workflows):
     return out
 
 
-HOST_MAVEN_TOOL = re.compile(r"Bash\((?:[\w./-]*/)?mvn\b")
-DENIED_TOOLS = re.compile(r"--disallowedTools\s+\"[^\"]*\"")
+SANDBOXED_SHELL = frozenset({"Bash(sandbox-mvn:*)"})
+UNFIXED_GIT_GRANTS = {name: frozenset({"Bash(git status)", "Bash(git diff:*)"})
+                      for name in ("08-design.yml", "10-spec.yml")}
+SHELL_GRANT = re.compile(r"\bBash\([^)]*\)|\"Bash\"")
+TOOL_LIST = re.compile(r"""(?:--allowed-?[Tt]ools[\s=]+|\btools=)(?:"([^"]*)"|'([^']*)'|(\S+))""")
+DENIED_TOOLS = re.compile(r"""--disallowed-?[Tt]ools[\s=]+(?:"[^"]*"|'[^']*'|\S+)""")
+NO_PERMISSION_CHECKS = re.compile(r"--dangerously-skip-permissions|\bbypassPermissions\b")
+
+
+def shell_grants(text):
+    text = DENIED_TOOLS.sub("", text)
+    grants = [g for g in SHELL_GRANT.findall(text) if g not in SANDBOXED_SHELL]
+    for quoted in TOOL_LIST.findall(text):
+        grants += [t for t in re.split(r"[,\s]+", "".join(quoted)) if t == "Bash"]
+    return grants + NO_PERMISSION_CHECKS.findall(text)
 
 
 @rule
-def agents_run_maven_only_in_the_sandbox(workflows):
-    out = []
-    for name, job_id, job in jobs(workflows):
-        for s in steps(job):
-            allowed = DENIED_TOOLS.sub("", " ".join([str(s.get("run", "")), *map(str, (s.get("with") or {}).values())]))
-            if HOST_MAVEN_TOOL.search(allowed):
-                out.append(f"{name}:{job_id}: grants an agent Maven on the runner; grant Bash(sandbox-mvn:*)")
-    return out
+def agents_get_no_shell_but_the_sandbox(workflows):
+    return [f"{name}:{job_id}: grants an agent `{grant}`; the only shell grant allowed is Bash(sandbox-mvn:*)"
+            for name, job_id, job in jobs(workflows)
+            for s in steps(job)
+            for grant in shell_grants(" ".join([str(s.get("run", "")), *map(str, (s.get("with") or {}).values())]))
+            if grant not in UNFIXED_GIT_GRANTS.get(name, ())]
 
 
 EGRESS_BLOCK = ("sudo -n iptables -A OUTPUT -m owner --uid-owner nobody ! -o lo -j REJECT",

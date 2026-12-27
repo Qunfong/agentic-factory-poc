@@ -20,5 +20,12 @@ def tester_model(root=ROOT):
     return section("families")[section("roles")["tester"]]["model"]
 
 
+def main(root=ROOT):
+    try:
+        print(tester_model(root))
+    except KeyError as e:
+        sys.exit(f"::error::factory/models.yaml has no {e} for the tester role")
+
+
 if __name__ == "__main__":
-    print(tester_model())
+    main()

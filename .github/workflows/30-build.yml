@@ -110,7 +110,7 @@ jobs:
             done
           done < <(jq -r '.body' "$RUNNER_TEMP/wi-input/issue.json" | sed -n 's/^Paths: //p')
           [ "${#allowed[@]}" -eq 0 ] && allowed=("app/src/main/**")
-          tools="Read,Glob,Grep,Skill,Bash(sandbox-mvn:*),Bash(git status),Bash(git diff:*)"
+          tools="Read,Glob,Grep,Skill,Bash(sandbox-mvn:*)"
           for p in "${allowed[@]}"; do tools="$tools,Edit($p),Write($p)"; done
           echo "builder_tools=$tools" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -138,7 +138,7 @@ jobs:
           cat >> "$RUNNER_TEMP/wi-input/builder.md" <<'EOF'
 
           ## Running Maven
-          Maven runs only in a sandbox without network. Wherever these instructions or the repository say `mvn`, run `sandbox-mvn` with the same arguments, for example `sandbox-mvn -B -f app/pom.xml verify`. Only the console output comes back; `target/` stays in the sandbox. New dependencies cannot be downloaded.
+          Maven runs only in a sandbox without network. Wherever these instructions or the repository say `mvn`, run `sandbox-mvn` with the same arguments, for example `sandbox-mvn -B -f app/pom.xml verify`. Only the console output comes back; `target/` stays in the sandbox. New dependencies cannot be downloaded. It is the only shell command you may run: look at files with Read, Glob and Grep.
           EOF
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -304,7 +304,7 @@ jobs:
           claude_args: >-
             --model claude-opus-5-5 --max-turns 80
             --allowedTools "${{ needs.prepare.outputs.builder_tools }}"
-            --disallowedTools "Bash(mvn:*),Bash(git diff*--output*),Bash(git log*--output*),Read(//proc/**),Edit(.claude/**),Write(.claude/**),Edit(.git/**),Write(.git/**)"
+            --disallowedTools "Bash(mvn:*),Bash(git:*),Bash(gh:*),Bash(echo:*),Bash(cat:*),Bash(ls:*),Bash(pwd:*),Bash(head:*),Bash(tail:*),Bash(grep:*),Bash(find:*),Bash(wc:*),Bash(which:*),Bash(diff:*),Bash(stat:*),Bash(du:*),Bash(cd:*),Read(//proc/**),Edit(.claude/**),Write(.claude/**),Edit(.git/**),Write(.git/**)"
       - name: Hand over the change as a patch (publish guards, commits, pushes and opens the PR)
         run: |
           mkdir -p "$RUNNER_TEMP/out"

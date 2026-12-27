@@ -1,4 +1,4 @@
-import os, pathlib, re, shutil, subprocess, sys, tempfile, unittest, unittest.mock, uuid
+import json, os, pathlib, re, shutil, subprocess, sys, tempfile, unittest, unittest.mock, uuid
 
 TOOLS = pathlib.Path(__file__).resolve().parents[1]
 ROOT = TOOLS.parent
@@ -167,20 +167,40 @@ class TesterLoopUsesTheSandboxTest(unittest.TestCase):
                 self.run_with_exit(code)
 
 
-class HostMavenPolicyTest(unittest.TestCase):
+class ShellGrantPolicyTest(unittest.TestCase):
     AGENT = {"uses": "anthropics/claude-code-action@v1"}
 
     def violations(self, *steps):
-        return policy.agents_run_maven_only_in_the_sandbox({"x.yml": {"jobs": {"builder": {"steps": list(steps)}}}})
+        return policy.agents_get_no_shell_but_the_sandbox({"x.yml": {"jobs": {"builder": {"steps": list(steps)}}}})
 
-    def test_granting_an_agent_maven_on_the_runner_is_refused(self):
-        self.assertTrue(self.violations({"run": 'tools="Read,Bash(mvn:*)"'}))
-        self.assertTrue(self.violations({**self.AGENT, "with": {"claude_args": '--allowedTools "Bash(/usr/bin/mvn:*)"'}}))
+    def claude(self, args):
+        return {**self.AGENT, "with": {"claude_args": args}}
+
+    def test_any_other_shell_grant_is_refused(self):
+        for grant in ("Bash(mvn:*)", "Bash(./mvnw:*)", "Bash(mvnDebug:*)", "Bash(/usr/bin/mvn:*)", "Bash(git diff:*)",
+                      "Bash(git status)", "Bash(sh:*)", "Bash(*)", "Bash"):
+            with self.subTest(grant=grant):
+                self.assertTrue(self.violations({"run": f'tools="Read,{grant}"'}))
+                self.assertTrue(self.violations(self.claude(f'--allowedTools "Read,{grant}" --disallowedTools "x"')))
+        self.assertTrue(self.violations(self.claude("--allowedTools Bash")))
+        self.assertTrue(self.violations(self.claude("--dangerously-skip-permissions")))
+        self.assertTrue(self.violations(self.claude("--permission-mode bypassPermissions")))
+        self.assertTrue(self.violations({**self.AGENT, "with": {"settings": '{"permissions":{"allow":["Bash"]}}'}}))
+
+    def test_the_known_git_grants_are_excused_only_in_their_two_workflows(self):
+        def found(name, grant):
+            step = {"run": f'tools="{grant}"'}
+            return policy.agents_get_no_shell_but_the_sandbox({name: {"jobs": {"agent": {"steps": [step]}}}})
+
+        for name in ("08-design.yml", "10-spec.yml"):
+            self.assertEqual(found(name, "Bash(git diff:*)"), [], name)
+            self.assertTrue(found(name, "Bash(gh:*)"), name)
+        self.assertTrue(found("30-build.yml", "Bash(git diff:*)"))
 
     def test_the_sandbox_and_a_denial_are_allowed(self):
         self.assertEqual(self.violations(
-            {"run": 'tools="Bash(sandbox-mvn:*)"'},
-            {**self.AGENT, "with": {"claude_args": '--disallowedTools "Bash(mvn:*)"'}}), [])
+            {"run": 'tools="Read,Bash(sandbox-mvn:*)"'},
+            self.claude('--allowedTools "Read,Bash(sandbox-mvn:*)" --disallowedTools "Bash(git:*),Bash"')), [])
 
 
 class BuildWorkflowTest(unittest.TestCase):
@@ -207,6 +227,14 @@ class BuildWorkflowTest(unittest.TestCase):
             self.assertEqual(steps[0]["with"]["ref"], "${{ github.workflow_sha }}", job)
             self.assertIn("tools/sandbox_fetch.py", steps[1]["run"], job)
 
+    def test_the_builder_is_denied_every_shell_grant_of_the_project_settings(self):
+        args = next(s for s in self.jobs["builder"]["steps"] if policy.is_agent_step(s))["with"]["claude_args"]
+        denied = set(re.findall(r"Bash\((\S+?):\*\)", args.split("--disallowedTools")[1]))
+        settings = json.loads((ROOT / ".claude/settings.json").read_text(encoding="utf-8"))
+        granted = [g for g in settings["permissions"]["allow"] if g.startswith("Bash")]
+        self.assertEqual([g for g in granted if re.split(r"[ :)]", g[len("Bash("):])[0] not in denied], [])
+        self.assertLessEqual({"git", "gh"}, denied)
+
     def test_the_tester_model_comes_from_models_yaml(self):
         self.assertNotIn("azure/gpt-5", self.text)
         self.assertEqual(self.jobs["publish-tests"]["with"]["tester_model"], "${{ needs.prepare.outputs.tester_model }}")
@@ -217,6 +245,14 @@ class TesterModelTest(unittest.TestCase):
         import yaml
         config = yaml.safe_load((ROOT / "factory/models.yaml").read_text(encoding="utf-8"))
         self.assertEqual(tester_model.tester_model(), config["families"][config["roles"]["tester"]]["model"])
+
+    def test_an_unknown_family_fails_with_one_error_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (pathlib.Path(tmp) / "factory").mkdir()
+            (pathlib.Path(tmp) / "factory/models.yaml").write_text(
+                "families:\n  openai:\n    model: m\nroles:\n  tester: gpt\n")
+            with self.assertRaisesRegex(SystemExit, "^::error::.*'gpt'"):
+                tester_model.main(pathlib.Path(tmp))
 
 
 if __name__ == "__main__":
