@@ -144,11 +144,23 @@ class RunScopeTest(unittest.TestCase):
         self.assertIn("1 FAIL, 1 waived (1 without a scenario", lines[-1])
 
     def test_waiver_covers_only_a_missing_scenario(self):
-        for verdict, line in ((V.PASS, "AC-F1-1: pass"), (V.FAILED, "AC-F1-1: FAIL"), (V.RUN_ERROR, "AC-F1-1: FAIL")):
-            _, lines, _ = self.run_cli("waived:AC-F1-1", {"AC-F1-1": verdict})
-            self.assertEqual(lines[0], line)
+        for verdict, expected in ((V.PASS, (0, "AC-F1-1: pass")), (V.FAILED, (1, "AC-F1-1: FAIL")),
+                                  (V.RUN_ERROR, (1, "AC-F1-1: FAIL"))):
+            code, lines, _ = self.run_cli("waived:AC-F1-1", {"AC-F1-1": verdict})
+            self.assertEqual((code, lines[0]), expected)
         code, lines, _ = self.run_cli("waived:AC-F1-1", {}, compiles=False)
         self.assertEqual((code, lines[0]), (1, "AC-F1-1: FAIL"))
+
+    def test_gate_accepts_a_waived_ac_only_while_it_has_no_scenario(self):
+        for verdicts, expected in (({}, "gate=pass\n"), ({"AC-F1-1": V.PASS}, "gate=pass\n"),
+                                   ({"AC-F1-1": V.FAILED}, "gate=fail\n"), ({"AC-F1-1": V.RUN_ERROR}, "gate=fail\n")):
+            with tempfile.TemporaryDirectory() as tmp:
+                out = pathlib.Path(tmp) / "out"
+                with unittest.mock.patch.object(r, "Maven", lambda *a: FakeRunner(verdicts=verdicts)), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    r.main(["run", "--pom", "p", "--scope", "waived:AC-F1-1", "--gate", "AC-F1-1",
+                            "--github-output", str(out), "--app-url", "u", "--log", "l"])
+                self.assertEqual(out.read_text(encoding="utf-8"), expected, verdicts)
 
     def test_report_lines_are_ac_ids_and_verdicts_only(self):
         lines, _ = r.report({"AC-F1-1": V.FAILED, "AC-F1-2": V.RUN_ERROR, "AC-F1-3": V.PASS})

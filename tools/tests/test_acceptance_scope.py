@@ -92,9 +92,9 @@ class GateTest(unittest.TestCase):
     def test_gate_holds_only_the_work_items_own_acs(self):
         self.assertEqual(run("wi-13")[1].splitlines()[2], "gate=AC-F1-4")
 
-    def test_exempted_ac_leaves_the_gate_but_stays_in_scope(self):
+    def test_exempted_ac_is_marked_in_scope_and_stays_in_the_gate(self):
         out = run("wi-11", base=self.exempting("AC-F1-2"))[1].splitlines()
-        self.assertEqual(out[1:], ["scope=AC-F1-1 waived:AC-F1-2 AC-F1-3", "gate=AC-F1-1"])
+        self.assertEqual(out[1:], ["scope=AC-F1-1 waived:AC-F1-2 AC-F1-3", "gate=AC-F1-1 AC-F1-2"])
 
     def test_exemption_in_the_prs_own_specs_is_ignored(self):
         out = run("wi-11", head=self.exempting("AC-F1-1", "AC-F1-2"))[1].splitlines()
