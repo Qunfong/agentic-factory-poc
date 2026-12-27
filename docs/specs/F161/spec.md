@@ -20,7 +20,7 @@ An operator cannot see which meters have stopped reporting without polling `GET 
   - [proposed-problem-field-errors](../../adr/proposed-problem-field-errors.md) (F34): 400 shape.
   - [proposed-bounded-input-constraints](../../adr/proposed-bounded-input-constraints.md) (F142): messages never echo the rejected value.
   - [proposed-reading-natural-key-idempotency](../../adr/proposed-reading-natural-key-idempotency.md) (F119): one reading per (`meterId`, `takenAt`), so "latest" by `takenAt` needs no tie-break.
-- Routing: Spring prefers the literal `/meters/health` (in `ReadingController`) over the template `/meters/{id}` (in `MeterController`) in a full context. A slice of `MeterController` alone still maps `/meters/health` to `GET /meters/{id}` (404 meter-not-found); tests for AC-1..4 must slice `ReadingController` (+ `@Import(MeterService.class)`) or load the full context.
+- Routing: Spring prefers the literal `/meters/health` (in `ReadingController`) over the template `/meters/{id}` (in `MeterController`) in a full context. A slice of `MeterController` alone still maps `/meters/health` to `GET /meters/{id}` (404 meter-not-found); tests for AC-F161-1 to AC-F161-4 must slice `ReadingController` (+ `@Import(MeterService.class)`) or load the full context.
 - No `app/pom.xml` change, no migration, no red-tier path, no existing test changed.
 - **Protected change needed:** none.
 
@@ -119,4 +119,4 @@ A reading with `takenAt` after "now" (for example 48 h ahead) is left out before
 
 1. **Case of the reserved id.** The spec rejects only the exact, case-sensitive id `health` (D120 decision 1: "rejects exactly `health`"). `Health` and ` health` stay valid, since paths are case-sensitive and `/meters/Health` still reaches `GET /meters/{id}`. Please confirm.
 2. **Error message text for the reserved id.** The issue fixes only status, type and field. The spec uses the message `is reserved` (no value echoed, per F142).
-3. **Exactly 24 h.** AC-2 says "more than 24 hours", AC-3 "less than 24 hours"; exactly 24 h is covered by neither. The spec follows D120 (strict: exactly 24 h old is OK). Not testable against the real clock, so no test asserts it.
+3. **Exactly 24 h.** AC-F161-2 says "more than 24 hours", AC-F161-3 "less than 24 hours"; exactly 24 h is covered by neither. The spec follows D120 (strict: exactly 24 h old is OK). Not testable against the real clock, so no test asserts it.

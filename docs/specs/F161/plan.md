@@ -20,12 +20,12 @@ All files are in `com.example.meter`; no new package, no new bean.
 2. `ReadingController`: add `MeterHealth`, `SILENT_AFTER = Duration.ofHours(24)`, `STATUS_OK`, `STATUS_SILENT`.
 3. Add `health()`: read `Instant now = Instant.now()` once; one pass over the `readings` snapshot building `Map<String, Instant>` of the greatest `takenAt` per meter, skipping `takenAt.isAfter(now)`; map `meters.findAll()` to `MeterHealth(id, List.of(status(map.get(id), now)))`.
 4. Add `static String status(Instant latest, Instant now)`: `latest == null || latest.isBefore(now.minus(SILENT_AFTER))` -> `SILENT`, else `OK`.
-5. Tests in `MeterHealthTest` with `@WebMvcTest(controllers = {ReadingController.class, MeterController.class})` + `@Import(MeterService.class)` (both controllers so the literal-vs-template route resolution is exercised, and AC-5 can be checked through `GET /meters`), `@DirtiesContext` per method since the stores are shared:
-   - AC-1: register `m-b`, `m-a`, `m-c` out of order -> array of 3 in order `m-a`, `m-b`, `m-c`, each with exactly `meterId` and `statuses`; empty registry -> `[]`.
-   - AC-2: no reading -> `["SILENT"]`; only a reading now-25h -> `["SILENT"]`.
-   - AC-3: now-1h -> `["OK"]`; now-1h posted first, then now-25h -> `["OK"]`.
-   - AC-4: only now+48h -> `["SILENT"]`; now+48h and now-25h -> `["SILENT"]`; `GET /readings/latest` still returns the +48h reading (unchanged).
-   - AC-5: `POST /meters` id `health` -> 400, `type` `/problems/validation-failed`, `errors[?(@.field=='id')]` present; `GET /meters` and `GET /meters/health` contain no `health`. `healthy` and `Health` still register with 201.
+5. Tests in `MeterHealthTest` with `@WebMvcTest(controllers = {ReadingController.class, MeterController.class})` + `@Import(MeterService.class)` (both controllers so the literal-vs-template route resolution is exercised, and AC-F161-5 can be checked through `GET /meters`), `@DirtiesContext` per method since the stores are shared:
+   - AC-F161-1: register `m-b`, `m-a`, `m-c` out of order -> array of 3 in order `m-a`, `m-b`, `m-c`, each with exactly `meterId` and `statuses`; empty registry -> `[]`.
+   - AC-F161-2: no reading -> `["SILENT"]`; only a reading now-25h -> `["SILENT"]`.
+   - AC-F161-3: now-1h -> `["OK"]`; now-1h posted first, then now-25h -> `["OK"]`.
+   - AC-F161-4: only now+48h -> `["SILENT"]`; now+48h and now-25h -> `["SILENT"]`; `GET /readings/latest` still returns the +48h reading (unchanged).
+   - AC-F161-5: `POST /meters` id `health` -> 400, `type` `/problems/validation-failed`, `errors[?(@.field=='id')]` present; `GET /meters` and `GET /meters/health` contain no `health`. `healthy` and `Health` still register with 201.
    - Unit test `status(...)` directly: `null`, now-25h, now-1h, now+0, and the exact now-24h edge (OK) using fixed instants (no real clock needed).
    - Truncate offsets to whole seconds; use hour-scale offsets only against the real clock.
 6. Update `README.md`, run `mvn -B -f app/pom.xml verify`.
