@@ -1,0 +1,263 @@
+import json, os, pathlib, re, shutil, subprocess, sys, tempfile, unittest, unittest.mock, uuid
+
+TOOLS = pathlib.Path(__file__).resolve().parents[1]
+ROOT = TOOLS.parent
+sys.path.insert(0, str(TOOLS))
+import check_workflow_policy as policy  # noqa: E402
+import sandbox_fetch  # noqa: E402
+import sandbox_mvn  # noqa: E402
+import tester_loop  # noqa: E402
+import tester_model  # noqa: E402
+
+SECRET_ENV_NAMES = ("CLAUDE_CODE_OAUTH_TOKEN", "AZURE_OPENAI_API_KEY", "GITHUB_TOKEN", "ACTIONS_RUNTIME_TOKEN")
+COMPILE = ["-B", "-q", "-f", "app/pom.xml", "test-compile"]
+PROBE = """
+env
+cat /proc/[0-9]*/environ
+cat "$1" "$2"
+grep -rsa factory-canary /src /tmp /home /root /var /run /mnt /m2
+echo "routes: $(tail -n +2 /proc/net/route | wc -l)"
+touch /src/app/written-by-probe
+echo "memory: $(cat /sys/fs/cgroup/memory.max)"
+cat README.md
+cat /src/app/marker
+"""
+
+
+def linux_docker():
+    try:
+        done = subprocess.run(["docker", "info", "--format", "{{.OSType}}"], capture_output=True, text=True,
+                              timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return done.stdout.strip() == "linux"
+
+
+class Repo(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = pathlib.Path(tmp.name)
+        self.app = self.root / "app"
+        self.app.mkdir()
+
+
+class DockerRepo(Repo):
+    def setUp(self):
+        super().setUp()
+        if not linux_docker():
+            if os.environ.get("GITHUB_ACTIONS") == "true" and sys.platform == "linux":
+                self.fail("no Linux docker in CI, so the sandbox tests cannot run")
+            self.skipTest("needs Docker with Linux containers")
+
+
+class OfflineBuildTest(DockerRepo):
+    def test_the_fetched_cache_is_enough_for_an_offline_build_under_the_limits(self):
+        shutil.copy(ROOT / "app/pom.xml", self.app / "pom.xml")
+        for path, source in ((sandbox_fetch.MAIN_FILE, sandbox_fetch.MAIN_SOURCE),
+                             (sandbox_fetch.TEST_FILE, sandbox_fetch.TEST_SOURCE),
+                             ("app/src/test/java/prime/OtherTest.java",
+                              sandbox_fetch.TEST_SOURCE.replace("PrimeTest", "OtherTest"))):
+            (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / path).write_text(source)
+        broken = self.app / "src/main/java/prime/Broken.java"
+        broken.write_text("does not compile")
+        fetched = subprocess.run(sandbox_fetch.fetch_command(self.app), capture_output=True, text=True, timeout=240)
+        self.assertEqual(fetched.returncode, 0, (fetched.stdout + fetched.stderr)[-2000:])
+        broken.unlink()
+        for goals in (["clean", "verify"], ["test", "-Dtest=OtherTest#primes"]):
+            done = subprocess.run(sandbox_mvn.offline_maven(self.app, ["-B", "-q", "-f", "app/pom.xml", *goals]),
+                                  capture_output=True, text=True, timeout=240)
+            self.assertEqual(done.returncode, 0, (done.stdout + done.stderr)[-2000:])
+
+
+class PlantedSecretTest(DockerRepo):
+    def test_code_in_the_sandbox_sees_no_planted_secret_and_no_network(self):
+        secret = f"factory-canary-{uuid.uuid4().hex}"
+        (self.app / "marker").write_text("probe-reached-the-end\n")
+        (self.root / "README.md").write_text("readme-reached-the-sandbox\n")
+        key_file = self.root / "model-key"
+        key_file.write_text(secret)
+        git_config = self.root / ".git" / "config"
+        git_config.parent.mkdir()
+        git_config.write_text(secret)
+        with unittest.mock.patch.dict(os.environ, {name: secret for name in SECRET_ENV_NAMES}):
+            done = subprocess.run(
+                sandbox_mvn.isolated(self.app, ["sh", "-c", PROBE, "sh", str(key_file), str(git_config)]),
+                capture_output=True, text=True, timeout=600)
+        seen = done.stdout + done.stderr
+        self.assertIn("probe-reached-the-end", seen, seen[-2000:])
+        self.assertNotIn(secret, seen)
+        self.assertIn("readme-reached-the-sandbox", done.stdout)
+        self.assertIn("routes: 0\n", done.stdout)
+        self.assertIn(f"memory: {6 * 1024 ** 3}\n", done.stdout)
+        self.assertFalse((self.app / "written-by-probe").exists())
+
+
+class CommandTest(Repo):
+    def test_no_network_no_environment_and_only_a_read_only_app_and_cache(self):
+        command = sandbox_mvn.offline_maven(self.app, COMPILE)
+        self.assertEqual(command[command.index("--network") + 1], "none")
+        self.assertEqual(command[command.index("--user") + 1], "65534:65534")
+        self.assertFalse({"-e", "--env", "--env-file", "-v", "--volume", "--privileged", "--pid"} & set(command))
+        mounts = [command[i + 1] for i, word in enumerate(command) if word == "--mount"]
+        self.assertEqual(len(mounts), 2)
+        self.assertTrue(all(mount.endswith(",readonly") for mount in mounts), mounts)
+
+    def test_the_readme_the_project_tests_read_is_mounted_read_only(self):
+        (self.root / "README.md").write_text("x")
+        (self.root / "secret.txt").write_text("x")
+        command = sandbox_mvn.offline_maven(self.app, COMPILE)
+        mounts = [command[i + 1] for i, word in enumerate(command) if word == "--mount"]
+        self.assertEqual(len(mounts), 3)
+        self.assertIn("target=/src/README.md,readonly", " ".join(mounts))
+        self.assertNotIn("secret.txt", " ".join(command))
+
+    def test_callers_arguments_stay_behind_the_image(self):
+        command = sandbox_mvn.offline_maven(self.app, ["--network=host", "-v", "/:/host"])
+        self.assertEqual(command[command.index(sandbox_mvn.IMAGE):][-3:], ["--network=host", "-v", "/:/host"])
+        self.assertEqual(command[command.index("--network") + 1], "none")
+
+    def test_the_image_is_pinned_by_digest(self):
+        self.assertRegex(sandbox_mvn.IMAGE, r"@sha256:[0-9a-f]{64}$")
+
+    def test_a_missing_app_directory_starts_nothing(self):
+        with unittest.mock.patch.object(sandbox_mvn.subprocess, "run") as run:
+            with unittest.mock.patch.object(sandbox_mvn.pathlib.Path, "cwd", return_value=self.app):
+                self.assertEqual(sandbox_mvn.main(COMPILE), 2)
+        run.assert_not_called()
+
+    def test_memory_and_writable_storage_are_capped(self):
+        command = sandbox_mvn.offline_maven(self.app, COMPILE)
+        self.assertEqual(command[command.index("--memory") + 1], command[command.index("--memory-swap") + 1])
+        self.assertIn("--read-only", command)
+        self.assertIn("size=", command[command.index("--tmpfs") + 1])
+        self.assertIn("timeout --kill-after=", sandbox_mvn.COPY_THEN_RUN)
+
+    def test_a_build_past_the_host_deadline_has_its_container_removed(self):
+        command = sandbox_mvn.offline_maven(self.app, COMPILE)
+        expired = subprocess.TimeoutExpired(command, 1)
+        with unittest.mock.patch.object(sandbox_mvn.subprocess, "run", side_effect=[expired, None]) as run:
+            self.assertEqual(sandbox_mvn.run_with_deadline(command), 124)
+        self.assertEqual(run.call_args.args[0],
+                         ["docker", "rm", "--force", command[command.index("--name") + 1]])
+
+    def test_the_inner_deadline_fires_before_the_host_ones(self):
+        self.assertLess(sandbox_mvn.TIMEOUT_S + sandbox_mvn.KILL_AFTER_S, sandbox_mvn.HOST_DEADLINE_S)
+        self.assertLess(sandbox_mvn.HOST_DEADLINE_S, tester_loop.MVN_TIMEOUT_S)
+
+    def test_only_the_fetch_has_network(self):
+        command = sandbox_fetch.fetch_command(self.app)
+        self.assertEqual(command[command.index("--network") + 1], "bridge")
+
+
+class TesterLoopUsesTheSandboxTest(unittest.TestCase):
+    def run_with_exit(self, code):
+        done = subprocess.CompletedProcess([], code, "", "")
+        with unittest.mock.patch.object(tester_loop.subprocess, "run", return_value=done) as run:
+            tester_loop.run_mvn(ROOT, COMPILE)
+        return run.call_args.args[0]
+
+    def test_run_mvn_goes_through_the_sandbox(self):
+        self.assertEqual(self.run_with_exit(0), [sys.executable, str(TOOLS / "sandbox_mvn.py"), *COMPILE])
+
+    def test_a_sandbox_that_cannot_start_or_hits_a_limit_is_not_reported_as_a_test_result(self):
+        for code in (124, 125, 137):
+            with self.subTest(code=code), self.assertRaises(tester_loop.ToolError):
+                self.run_with_exit(code)
+
+
+class ShellGrantPolicyTest(unittest.TestCase):
+    AGENT = {"uses": "anthropics/claude-code-action@v1"}
+
+    def violations(self, *steps):
+        return policy.agents_get_no_shell_but_the_sandbox({"x.yml": {"jobs": {"builder": {"steps": list(steps)}}}})
+
+    def claude(self, args):
+        return {**self.AGENT, "with": {"claude_args": args}}
+
+    def test_any_other_shell_grant_is_refused(self):
+        for grant in ("Bash(mvn:*)", "Bash(./mvnw:*)", "Bash(mvnDebug:*)", "Bash(/usr/bin/mvn:*)", "Bash(git diff:*)",
+                      "Bash(git status)", "Bash(sh:*)", "Bash(*)", "Bash"):
+            with self.subTest(grant=grant):
+                self.assertTrue(self.violations({"run": f'tools="Read,{grant}"'}))
+                self.assertTrue(self.violations(self.claude(f'--allowedTools "Read,{grant}" --disallowedTools "x"')))
+        self.assertTrue(self.violations(self.claude("--allowedTools Bash")))
+        self.assertTrue(self.violations(self.claude("--dangerously-skip-permissions")))
+        self.assertTrue(self.violations(self.claude("--permission-mode bypassPermissions")))
+        self.assertTrue(self.violations({**self.AGENT, "with": {"settings": '{"permissions":{"allow":["Bash"]}}'}}))
+
+    def test_the_sandbox_and_a_denial_are_allowed(self):
+        self.assertEqual(self.violations(
+            {"run": 'tools="Read,Bash(sandbox-mvn:*)"'},
+            self.claude('--allowedTools "Read,Bash(sandbox-mvn:*)" --disallowedTools "Bash(git:*),Bash"')), [])
+
+
+class BuildWorkflowTest(unittest.TestCase):
+    def setUp(self):
+        import yaml
+        self.text = (ROOT / ".github/workflows/30-build.yml").read_text(encoding="utf-8")
+        self.jobs = yaml.safe_load(self.text)["jobs"]
+
+    def test_every_action_is_pinned_to_a_commit(self):
+        refs = re.findall(r"uses:\s*(\S+)", self.text)
+        self.assertTrue(refs)
+        self.assertEqual([r for r in refs if not r.startswith("./") and not re.search(r"@[0-9a-f]{40}$", r)], [])
+
+    def test_the_builder_installs_the_sandbox_from_the_workflow_commit_before_the_agent(self):
+        steps = self.jobs["builder"]["steps"]
+        self.assertEqual(steps[0]["with"]["ref"], "${{ github.workflow_sha }}")
+        self.assertIn("/usr/local/bin/sandbox-mvn", steps[1]["run"])
+        self.assertIn("tools/sandbox_fetch.py", steps[1]["run"])
+        self.assertLess(1, next(i for i, s in enumerate(steps) if policy.is_agent_step(s)))
+
+    def test_both_agent_jobs_fetch_from_the_workflow_commit(self):
+        for job in ("tester", "builder"):
+            steps = self.jobs[job]["steps"]
+            self.assertEqual(steps[0]["with"]["ref"], "${{ github.workflow_sha }}", job)
+            self.assertIn("tools/sandbox_fetch.py", steps[1]["run"], job)
+
+    def test_the_tester_model_comes_from_models_yaml(self):
+        self.assertNotIn("azure/gpt-5", self.text)
+        self.assertEqual(self.jobs["publish-tests"]["with"]["tester_model"], "${{ needs.prepare.outputs.tester_model }}")
+
+
+class ClaudeAgentShellTest(unittest.TestCase):
+    def claude_steps(self):
+        import yaml
+        for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
+            for job_id, job in (yaml.safe_load(path.read_text(encoding="utf-8")).get("jobs") or {}).items():
+                for step in job.get("steps") or []:
+                    if str(step.get("uses", "")).startswith("anthropics/claude-code-action@"):
+                        yield f"{path.name}:{job_id}", step["with"]["claude_args"]
+
+    def test_every_claude_agent_is_denied_every_shell_grant_of_the_project_settings(self):
+        settings = json.loads((ROOT / ".claude/settings.json").read_text(encoding="utf-8"))
+        granted = [re.split(r"[ :)]", g[len("Bash("):])[0] for g in settings["permissions"]["allow"]
+                   if g.startswith("Bash(")]
+        found = list(self.claude_steps())
+        self.assertEqual({name.split(":")[0] for name, _ in found}, {"08-design.yml", "10-spec.yml", "30-build.yml"})
+        for name, args in found:
+            with self.subTest(name):
+                denied = set(re.findall(r"Bash\((\S+?):\*\)", args.partition("--disallowedTools")[2]))
+                self.assertEqual(sorted(set(granted) - denied), [])
+                self.assertLessEqual({"git", "gh", "mvn"}, denied)
+
+
+class TesterModelTest(unittest.TestCase):
+    def test_reads_the_model_of_the_tester_role(self):
+        import yaml
+        config = yaml.safe_load((ROOT / "factory/models.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(tester_model.tester_model(), config["families"][config["roles"]["tester"]]["model"])
+
+    def test_an_unknown_family_fails_with_one_error_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (pathlib.Path(tmp) / "factory").mkdir()
+            (pathlib.Path(tmp) / "factory/models.yaml").write_text(
+                "families:\n  openai:\n    model: m\nroles:\n  tester: gpt\n")
+            with self.assertRaisesRegex(SystemExit, "^::error::.*'gpt'"):
+                tester_model.main(pathlib.Path(tmp))
+
+
+if __name__ == "__main__":
+    unittest.main()
