@@ -10,13 +10,13 @@ jobs:
   build-test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: {persist-credentials: false}
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with: {distribution: temurin, java-version: "21", cache: maven}
       - name: Build and unit tests (cheap checks first)
         run: mvn -B -f app/pom.xml verify
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with: {name: app-jar, path: app/target/*.jar, retention-days: 1}
 
   static:
@@ -24,7 +24,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: {fetch-depth: 0, persist-credentials: false}
       - name: Workflow security policy (briefs 004, 006)
         run: |
@@ -111,9 +111,9 @@ jobs:
       scope: ${{ steps.scope.outputs.scope }}
       gate: ${{ steps.scope.outputs.gate }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: {persist-credentials: false}
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           path: base
@@ -174,13 +174,13 @@ jobs:
           [ -n "$ACCEPTANCE_REPO" ] || { echo "::error::set the repository variable ACCEPTANCE_REPO to the private scenario repo"; exit 1; }
           [ "$HAS_TOKEN" = true ] || { echo "::error::set the secret ACCEPTANCE_REPO_TOKEN (read access to ACCEPTANCE_REPO)"; exit 1; }
       - if: env.SCOPE != ''
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with: {persist-credentials: false}
       - if: env.SCOPE != ''
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with: {distribution: temurin, java-version: "21"}
       - if: env.SCOPE != ''
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with: {name: app-jar, path: app-jar}
       - name: Block the app user's egress except loopback, and prove it (Q26, Q52)
         if: env.SCOPE != ''
@@ -209,7 +209,7 @@ jobs:
             exit 1
           fi
       - if: env.SCOPE != ''
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: ${{ vars.ACCEPTANCE_REPO }}
           token: ${{ secrets.ACCEPTANCE_REPO_TOKEN }}
