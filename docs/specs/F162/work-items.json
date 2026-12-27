@@ -1,0 +1,13 @@
+[
+  {
+    "id": "WI-1",
+    "title": "GET /meters/health adds SPIKE when the latest reading's kWh x 10 > 3 x the sum of the 10 readings immediately before it by takenAt (none after now, never with fewer than 10); statuses is [\"OK\"] or a non-empty subset of [\"SILENT\", \"SPIKE\"] in that order",
+    "ac_ids": ["AC-F162-1", "AC-F162-2", "AC-F162-3", "AC-F162-4"],
+    "paths": [
+      "app/src/main/java/com/example/meter/ReadingController.java",
+      "app/src/test/java/com/example/meter/MeterHealthSpikeTest.java",
+      "README.md"
+    ],
+    "depends_on": []
+  }
+]
