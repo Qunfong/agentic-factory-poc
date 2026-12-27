@@ -59,3 +59,14 @@ Each line: **the learning** · what happened · what we changed (where).
 - **Read third-party skill text before an agent loads it.** · Ponytail told the builder to write tests, which its charter forbids, and carried interactive-only modes. · Keep only the relevant rules as our own skill `minimal-change` (brief 014, ADR-0012).
 - **Licences limit what you can vendor.** · The Semgrep rules licence forbids redistribution. · Fetch at run time and check a pinned sha256 (ADR-0009).
 - **Brand-new package releases are a risk.** · The resolver picked versions only days old. · 14-day minimum age, exceptions only in a reviewed file (ADR-0009).
+
+## Measured factory runs (2026-12-27, added by Claude Code)
+
+- **A text filter is not a sandbox.** · The hidden scenarios are Java written by a model from issue text anyone can type, and they run on the maintainer's machine and in CI. The plain JDK is enough to run commands, read keys and send them away, so the writer refuses everything outside an allow-list; for the UI feature the model did reach for processes and files. · Not changed yet. To consider: run scenarios in a container that sees only the app, with no keys, files or internet; the filter can then be much wider.
+- **An allow-list shows its gaps only in use.** · `java.math` was missing, so comparing decimal amounts was refused four times in a row. · Added with a test (`tools/write_scenarios.py`).
+- **A criterion's start state must be reachable through the API.** · "Also when readings were posted under that unregistered id" could not happen; the scenario failed until its setup line was removed. · Check reachability before approving a criterion.
+- **A screen cannot be judged over HTTP alone.** · All six drafts for the UI page were refused; the model wanted a browser, processes and files. · Open: either criteria that speak only about the served page, with a person comparing page and picture, or a browser check as its own stage.
+- **Pictures work as input when they are in the repository.** · The design writer read the architecture drawing by path and took limits from it that the issue text did not mention (PR #123). Links are not fetched. · Put inputs under `docs/design/inputs/`.
+- **A failed build step is not a reason to loop.** · When only the scenario gate is red, no fix round starts, because the builder cannot see the scenarios. · Keep this.
+- **Measure what a reviewer claims.** · Models reported as fact that action versions did not exist and that a partial rerun hides jobs; one API call disproved each. · Accept a finding only after checking it.
+- **The waiting is the maintainer's, not the machine's.** · Spec merge to a verified work-item PR took 8 minutes; every gate then waits for one person. · Before adding stages, see where gates can be handled together.

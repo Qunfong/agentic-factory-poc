@@ -101,6 +101,21 @@ class HardeningTest(unittest.TestCase):
         self.assertEqual(w.problems(JAVA.replace("assertEquals(1, 1);", "java.util.List.of();"), 7, IDS), [])
 
 
+class ArithmeticTest(unittest.TestCase):
+    def test_decimal_arithmetic_is_allowed_imported_and_qualified(self):
+        for line in ("import java.math.BigDecimal;", "import static java.math.RoundingMode.HALF_UP;"):
+            self.assertIsNotNone(w.ALLOWED_IMPORT.match(line.removeprefix("import ").rstrip(";")), line)
+        self.assertEqual(w.unlisted_names("Object x = new java.math.BigDecimal(\"1\");"), [])
+
+
+class PromptTest(unittest.TestCase):
+    def test_the_writer_is_told_it_may_use_decimal_arithmetic(self):
+        self.assertIn("java.math", w.SYSTEM)
+
+    def test_the_writer_is_told_that_unicode_escapes_are_refused(self):
+        self.assertIn("no \\u escapes", w.SYSTEM)
+
+
 class FamilyTest(unittest.TestCase):
     def cfg(self, **roles):
         return {"families": FAMILIES, "roles": {"builder": "anthropic", "tester": "openai", **roles}}

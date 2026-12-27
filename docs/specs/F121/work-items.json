@@ -1,0 +1,14 @@
+[
+  {
+    "id": "WI-1",
+    "title": "Meter overview page: GET /overview.html serves a static text/html page with the meters table (Meter, Type, Unit, Last reading, kWh), only relative src/href, loading data from /meters and /readings/latest",
+    "ac_ids": ["AC-F121-1", "AC-F121-2", "AC-F121-3", "AC-F121-4"],
+    "paths": [
+      "app/src/main/java/com/example/meter/OverviewController.java",
+      "app/src/main/resources/pages/overview.html",
+      "app/src/test/java/com/example/meter/OverviewPageTest.java",
+      "README.md"
+    ],
+    "depends_on": []
+  }
+]
