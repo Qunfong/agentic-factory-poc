@@ -78,6 +78,11 @@ public class MeterProblemHandler extends ResponseEntityExceptionHandler {
         return handleExceptionInternal(ex, problem, headers, HttpStatus.BAD_REQUEST, request);
     }
 
+    @ExceptionHandler
+    ResponseEntity<Object> invalidQueryParameter(InvalidQueryParameterException e, WebRequest request) {
+        return validationFailed(e, List.of(e.error()), new HttpHeaders(), request);
+    }
+
     @Override
     protected ResponseEntity<Object> handleHttpMessageNotReadable(HttpMessageNotReadableException ex, HttpHeaders headers,
                                                                   HttpStatusCode status, WebRequest request) {

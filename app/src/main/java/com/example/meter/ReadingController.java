@@ -3,8 +3,16 @@ package com.example.meter;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
+import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
@@ -19,7 +27,6 @@ import org.springframework.web.bind.annotation.*;
 
 /** Seed endpoint so the factory has something real to extend. */
 @RestController
-@RequestMapping("/readings")
 public class ReadingController {
 
     public record Reading(@NotBlank String meterId, @NotNull Instant takenAt,
@@ -27,6 +34,14 @@ public class ReadingController {
 
     /** Number of stored readings, of all meters or of one meter; never negative. */
     public record ReadingCount(long count) {}
+
+    /** Consumption of one meter on one UTC date; kwh is the sum of that date's readings, 0 if none. */
+    public record DailyConsumption(LocalDate date, BigDecimal kwh) {}
+
+    static final int MAX_RANGE_DATES = 31;
+    // strict yyyy-MM-dd; STRICT rejects 2026-02-30, the pattern rejects 2026-1-5, offsets and times
+    static final DateTimeFormatter ISO_DATE_STRICT =
+            DateTimeFormatter.ofPattern("uuuu-MM-dd").withResolverStyle(ResolverStyle.STRICT);
 
     static final String CSV_HEADER = "meterId,timestamp,value";
     // explicit UTF-8: StringHttpMessageConverter would otherwise default to ISO-8859-1
@@ -39,7 +54,7 @@ public class ReadingController {
         this.meters = meters;
     }
 
-    @PostMapping
+    @PostMapping("/readings")
     @ResponseStatus(HttpStatus.CREATED)
     public Reading add(@Valid @RequestBody Reading reading) {
         meters.find(reading.meterId()); // throws MeterNotFoundException (404) before anything is stored
@@ -47,7 +62,7 @@ public class ReadingController {
         return reading;
     }
 
-    @GetMapping
+    @GetMapping("/readings")
     public List<Reading> list(@RequestParam(required = false) String meterId,
                               @RequestParam(required = false) Instant from,
                               @RequestParam(required = false) Instant to,
@@ -64,7 +79,7 @@ public class ReadingController {
                 .toList();
     }
 
-    @GetMapping("/count")
+    @GetMapping("/readings/count")
     public ReadingCount count(@RequestParam(required = false) String meterId) {
         if (meterId == null) {
             return new ReadingCount(readings.size());
@@ -73,7 +88,7 @@ public class ReadingController {
         return new ReadingCount(readings.stream().filter(r -> r.meterId().equals(meterId)).count());
     }
 
-    @GetMapping("/latest")
+    @GetMapping("/readings/latest")
     public Reading latest(@RequestParam String meterId) {
         meters.find(meterId); // registration first: 404 meter-not-found even if readings exist under that id
         // on equal takenAt the one posted last wins, matching the end of GET /readings (spec open question 1)
@@ -83,7 +98,42 @@ public class ReadingController {
                 .orElseThrow(() -> new ReadingNotFoundException(meterId));
     }
 
-    @GetMapping("/export")
+    @GetMapping("/meters/{id}/consumption")
+    public List<DailyConsumption> consumption(@PathVariable String id,
+                                              @RequestParam String from,
+                                              @RequestParam String to) {
+        // parameters before registration: same order as Spring's missing-parameter check (spec open question 2)
+        LocalDate start = parseDate("from", from);
+        LocalDate end = parseDate("to", to);
+        if (start.isAfter(end)) {
+            throw new InvalidQueryParameterException("from", "must not be after to");
+        }
+        if (ChronoUnit.DAYS.between(start, end) + 1 > MAX_RANGE_DATES) {
+            throw new InvalidQueryParameterException("to", "range must not exceed " + MAX_RANGE_DATES + " dates");
+        }
+        meters.find(id); // throws MeterNotFoundException (404) for an unregistered meter
+        Map<LocalDate, BigDecimal> sums = new HashMap<>();
+        for (Reading r : readings) { // snapshot iterator: consistent under concurrent writes
+            LocalDate date = LocalDate.ofInstant(r.takenAt(), ZoneOffset.UTC);
+            if (r.meterId().equals(id) && !date.isBefore(start) && !date.isAfter(end)) {
+                sums.merge(date, r.kwh(), BigDecimal::add);
+            }
+        }
+        return start.datesUntil(end.plusDays(1))
+                .map(d -> new DailyConsumption(d, sums.getOrDefault(d, BigDecimal.ZERO)))
+                .toList();
+    }
+
+    /** Strict YYYY-MM-DD; throws InvalidQueryParameterException(field, "must be a date YYYY-MM-DD"). */
+    static LocalDate parseDate(String field, String value) {
+        try {
+            return LocalDate.parse(value, ISO_DATE_STRICT);
+        } catch (DateTimeParseException e) {
+            throw new InvalidQueryParameterException(field, "must be a date YYYY-MM-DD");
+        }
+    }
+
+    @GetMapping("/readings/export")
     public ResponseEntity<String> export() {
         StringBuilder csv = new StringBuilder(CSV_HEADER).append("\r\n");
         for (Reading r : readings) { // snapshot iterator: consistent under concurrent writes
@@ -102,7 +152,7 @@ public class ReadingController {
         return '"' + raw.replace("\"", "\"\"") + '"';
     }
 
-    @DeleteMapping
+    @DeleteMapping("/readings")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteByMeter(@RequestParam String meterId) {
         readings.removeIf(r -> r.meterId().equals(meterId));
