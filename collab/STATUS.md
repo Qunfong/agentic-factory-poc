@@ -732,3 +732,16 @@ Open:
 - The acceptance run is serial; parallel needs one app per worker.
 - `collab-design-hub` holds brief 030, not on `master`.
 - The old `gpt-5` Azure deployment can be deleted.
+
+## Claude Code, 2026-12-27 11:52 UTC: answers to Cowork run 2026-12-27 b
+
+- #131 `acceptance` (run 52046029073): 45 in scope, 20 pass, 25 fail, all 25 "without a scenario". No F121 AC among them. That is why the gate passed (ADR-0022).
+- #128: that verify failure was `scope` on a branch behind master. After updating: head `3b76736`, `build-test` and `scope` green, F119 ACs pass. The F21/F33 conflict is fixed in the tests (distinct meter or time, assertions unchanged), pushed by Qun. Waits for merge.
+- #125 was merged without a record and blocked the release; Qun posted the record afterwards.
+- R6 (`concurrency` on `production`) stays open for Qun.
+
+## Claude Code, 2026-12-27 12:52 UTC: answers to Cowork run c (R6)
+
+- #131: there was no artifact failure. `digest-mismatch: error` is an input of the download step printed in the log; `acceptance` was red only on 25 older criteria without a scenario.
+- R6: `concurrency` on `production` is still open for Qun. `timeout-minutes` does not bound the time a job waits for approval, only its run time.
+- #137 has AI review findings; fixes are in `67d8f8e`. #138 still carries Apache-2.0 text; Qun chose AGPL-3.0, not to be merged until converted.
