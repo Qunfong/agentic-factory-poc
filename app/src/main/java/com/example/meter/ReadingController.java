@@ -2,6 +2,7 @@ package com.example.meter;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -41,6 +42,13 @@ public class ReadingController {
 
     /** Consumption of one meter on one UTC date; kwh is the sum of that date's readings, 0 if none. */
     public record DailyConsumption(LocalDate date, BigDecimal kwh) {}
+
+    /** Health of one registered meter; statuses is exactly ["OK"] or ["SILENT"] in this feature. */
+    public record MeterHealth(String meterId, List<String> statuses) {}
+
+    static final Duration SILENT_AFTER = Duration.ofHours(24);
+    static final String STATUS_OK = "OK";
+    static final String STATUS_SILENT = "SILENT";
 
     static final int MAX_RANGE_DATES = 31;
     // strict yyyy-MM-dd; STRICT rejects 2026-02-30, the pattern rejects 2026-1-5, offsets and times
@@ -124,6 +132,26 @@ public class ReadingController {
                 .filter(r -> r.meterId().equals(meterId))
                 .reduce((a, b) -> b.takenAt().isBefore(a.takenAt()) ? a : b)
                 .orElseThrow(() -> new ReadingNotFoundException(meterId));
+    }
+
+    @GetMapping("/meters/health")
+    public List<MeterHealth> health() {
+        Instant now = Instant.now(); // one "now" for every meter in this response
+        Map<String, Instant> latest = new HashMap<>();
+        for (Reading r : readings) { // snapshot iterator: consistent under concurrent writes
+            if (!r.takenAt().isAfter(now)) {
+                latest.merge(r.meterId(), r.takenAt(), (a, b) -> a.isAfter(b) ? a : b);
+            }
+        }
+        return meters.findAll().stream()
+                .map(m -> new MeterHealth(m.id(), List.of(status(latest.get(m.id()), now))))
+                .toList();
+    }
+
+    /** SILENT if latest is null or more than SILENT_AFTER before now; otherwise OK. */
+    static String status(Instant latestNotAfterNow, Instant now) {
+        return latestNotAfterNow == null || latestNotAfterNow.isBefore(now.minus(SILENT_AFTER))
+                ? STATUS_SILENT : STATUS_OK;
     }
 
     @GetMapping("/meters/{id}/consumption")

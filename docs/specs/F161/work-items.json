@@ -1,0 +1,14 @@
+[
+  {
+    "id": "WI-1",
+    "title": "GET /meters/health in ReadingController: one {meterId, statuses} per registered meter ordered by id, [\"SILENT\"] when no reading not after now or latest more than 24 h old, else [\"OK\"], future readings ignored; POST /meters rejects id 'health' with 400 validation-failed on field id",
+    "ac_ids": ["AC-F161-1", "AC-F161-2", "AC-F161-3", "AC-F161-4", "AC-F161-5"],
+    "paths": [
+      "app/src/main/java/com/example/meter/ReadingController.java",
+      "app/src/main/java/com/example/meter/MeterController.java",
+      "app/src/test/java/com/example/meter/MeterHealthTest.java",
+      "README.md"
+    ],
+    "depends_on": []
+  }
+]
