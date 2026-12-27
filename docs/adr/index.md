@@ -13,12 +13,12 @@ Factory decisions (0002 and up) are written by the Cowork design session from `c
 | 0007 | [Verify fails closed, runs hidden acceptance tests by AC ID, and blocks egress](0007-verify-fail-closed-and-ac-scope.md) | Proposed | 40-verify, acceptance repo |
 | 0008 | [Go public from a fresh one-commit snapshot, behind an authorize gate](0008-public-repo-from-fresh-snapshot.md) | Accepted | repo, bootstrap, all agent workflows |
 | 0009 | [Pin everything a gate depends on](0009-supply-chain-pinning.md) | Proposed | 40-verify, `tools/requirements*.txt` |
-| 0010 | [The tester runs as a LiteLLM tool loop that writes no transcript to logs](0010-tester-without-public-transcript.md) | Accepted (planned, brief 013) | 30-build |
-| 0011 | [Model secrets live in a `master`-only environment](0011-model-secrets-in-environment.md) | Accepted (planned, snapshot) | agent workflows, bootstrap |
+| 0010 | [The tester runs as a LiteLLM tool loop that writes no transcript to logs](0010-tester-without-public-transcript.md) | Accepted (built) | 30-build |
+| 0011 | [Model secrets live in a `master`-only environment](0011-model-secrets-in-environment.md) | Accepted, **not built**; see 0028 | agent workflows, bootstrap |
 | 0012 | [Each agent loads only its charter's skills, pinned by hash; own skills before vendored ones](0012-lean-pinned-skills.md) | Proposed | `factory/charters`, `factory/skills*` |
 | 0013 | [The `required` check must come from GitHub Actions, and merges are squash-only](0013-ruleset-tightenings.md) | Accepted (after the merge) | bootstrap, rulesets |
 | 0014 | [Production deploys fail closed when the environment has no required reviewer](0014-production-fails-closed-without-reviewer.md) | Accepted | 60-release, bootstrap |
-| 0015 | [Three reviewer families with 2-of-3 consensus, isolated per provider](0015-three-family-review-consensus.md) | Accepted; Gemini rows superseded by 0016 | `factory/models.yaml`, `tools/review.py`, 50 |
+| 0015 | [Three reviewer families with 2-of-3 consensus, isolated per provider](0015-three-family-review-consensus.md) | Accepted; Gemini rows superseded by 0016, the Grok and OpenAI models by 0023 | `factory/models.yaml`, `tools/review.py`, 50 |
 | 0016 | [DeepSeek on Azure replaces Gemini as a reviewer family; gpt-5 groups findings](0016-deepseek-replaces-gemini.md) | Accepted (built on `brief-020`) | `factory/models.yaml`, 50, policy check |
 | 0017 | [Separation of duties at release is an accepted gap while one person holds every gate role](0017-separation-of-duties-not-enforced-in-poc.md) | Proposed | 60-release, run record |
 | 0018 | [A design-idea tier, one level above a feature, feeds the same pipeline](0018-design-idea-tier.md) | Accepted | 08-design, `tools/publish.py`, `tools/decompose.py`, 12-decompose |
@@ -28,5 +28,10 @@ Factory decisions (0002 and up) are written by the Cowork design session from `c
 | 0022 | [A work-item PR needs a passing hidden scenario for each of its own ACs](0022-scenario-gate-for-new-work.md) | Proposed | 40-verify, 45-fix-round, `tools/acceptance_*.py` |
 | 0023 | [A reviewer swap edits only `factory/models.yaml`, and no reviewer may hang the review](0023-reviewer-swaps-and-review-deadline.md) | Proposed | `tools/review.py`, 50-review, `factory/models.yaml` |
 | 0024 | [Hidden scenarios are drafted from the acceptance criteria and approved by a person](0024-scenario-writer.md) | Proposed | `tools/write_scenarios.py`, acceptance repo |
+| 0025 | [Model-written Maven runs in a container without network, and agents get no shell](0025-model-written-maven-runs-in-a-sandbox.md) | Proposed | `tools/sandbox_*.py`, 30-build |
+| 0026 | [A maintainer's review comments start a builder fix round](0026-maintainer-feedback-starts-a-fix-round.md) | Proposed | 46-feedback, `tools/feedback.py` |
+| 0027 | [A work item that declares `tools/` paths is built by a person](0027-tools-work-items-are-manual.md) | Proposed | `tools/route_work_item.py`, 30-build |
+| 0028 | [Model keys stay repository secrets until ADR-0011 is built](0028-model-keys-stay-repository-secrets.md) | Proposed | agent workflows, bootstrap |
+| 0029 | [A public demo on Vercel deploys from `master` outside the release gate](0029-public-demo-deploys-outside-the-release-gate.md) | Proposed | `app/vercel.json`, `app/Dockerfile.vercel` |
 
 Proposed ADRs from the spec writer arrive as `proposed-*.md` in a spec PR; the tech lead accepts them at the plan gate.
