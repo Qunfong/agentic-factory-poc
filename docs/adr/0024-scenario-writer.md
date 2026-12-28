@@ -15,7 +15,7 @@ and an oracle written by the same model family can share its mistakes.
 
 `tools/write_scenarios.py` drafts one test class per feature into a local clone of the acceptance repository.
 
-- Input: the issue's acceptance criteria and the `HTTP API` section of `README.md` on `master`. Not the spec,
+- Input: the issue's title and acceptance criteria and the `HTTP API` section of `README.md` on `master`. Not the spec,
   the plan or the code.
 - Model: the `scenario-writer` role in `factory/models.yaml`, else the `tester` role. Never the builder's family.
 - A draft is refused unless every AC has a tagged test, it compiles, and it stays within `java.net`,
