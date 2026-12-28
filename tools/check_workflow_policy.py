@@ -34,7 +34,9 @@ SECRET_NAME = re.compile(r"secrets\.(\w+)")
 SECRET_PRESENCE = re.compile(r"secrets\.\w+\s*!=\s*''")
 PLUGIN_INPUTS = ("plugins", "plugin_marketplaces")
 LOAD_SKILLS = "tools/load_skills.py"
-RUNS_MAVEN = re.compile(r"\bmvn\b|--test-compile\b")
+RUNS_BUILD_OR_JAVA = re.compile(
+    r"(?<![\w.-])(?<!src/main/)(?<!src/test/)(?:mvn|mvnw|mvnd|gradle|gradlew|ant|java|javac|jshell|jbang)"
+    r"(?:\.cmd|\.bat|\.exe)?(?![\w./-])|sandbox[-_]mvn|--test-compile\b")
 RULES = []
 
 
@@ -186,10 +188,10 @@ def holds_no_credential(job, workflow_env):
 @rule
 def publish_jobs_that_run_maven_hold_no_credential(workflows):
     wf = workflows.get(PUBLISH_FILE) or {}
-    return [f"{PUBLISH_FILE}:{job_id}: runs maven on agent code, so it needs permissions: {{}}, no secret, "
+    return [f"{PUBLISH_FILE}:{job_id}: runs a build or Java on agent code, so it needs permissions: {{}}, no secret, "
             f"no token and checkout with persist-credentials: false"
             for _, job_id, job in jobs({PUBLISH_FILE: wf})
-            if any(RUNS_MAVEN.search(str(s.get("run", ""))) for s in steps(job)) and not holds_no_credential(job, wf.get("env") or {})]
+            if any(RUNS_BUILD_OR_JAVA.search(str(s.get("run", ""))) for s in steps(job)) and not holds_no_credential(job, wf.get("env") or {})]
 
 
 @rule
@@ -539,7 +541,8 @@ def build_dispatchers_are_authorized(workflows):
 
 SANDBOXED_SHELL = frozenset({"Bash(sandbox-mvn:*)"})
 SHELL_GRANT = re.compile(r"\bBash\([^)]*\)|\"Bash\"")
-TOOL_LIST = re.compile(r"""(?:--allowed-?[Tt]ools[\s=]+|\btools=)(?:"([^"]*)"|'([^']*)'|(\S+))""")
+TOOL_VALUE = r"""(?:"[^"]*"|'[^']*'|(?!--)[^\s"']+)"""
+TOOL_LIST = re.compile(rf"(?:--allowed-?[Tt]ools(?=[\s=])((?:[\s=]+{TOOL_VALUE})+)|\btools=({TOOL_VALUE}))")
 DENIED_TOOLS = re.compile(r"""--disallowed-?[Tt]ools[\s=]+(?:"[^"]*"|'[^']*'|\S+)""")
 NO_PERMISSION_CHECKS = re.compile(r"--dangerously-skip-permissions|\bbypassPermissions\b")
 
@@ -547,8 +550,8 @@ NO_PERMISSION_CHECKS = re.compile(r"--dangerously-skip-permissions|\bbypassPermi
 def shell_grants(text):
     text = DENIED_TOOLS.sub("", text)
     grants = [g for g in SHELL_GRANT.findall(text) if g not in SANDBOXED_SHELL]
-    for quoted in TOOL_LIST.findall(text):
-        grants += [t for t in re.split(r"[,\s]+", "".join(quoted)) if t == "Bash"]
+    for values in TOOL_LIST.findall(text):
+        grants += [t for t in re.split(r"""[,\s="']+""", " ".join(values)) if t == "Bash"]
     return grants + NO_PERMISSION_CHECKS.findall(text)
 
 
