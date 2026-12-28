@@ -119,16 +119,35 @@ class PullRequestStepTest(unittest.TestCase):
         item = only(bot=False, author="stranger", behind=True)
         self.assertEqual("gh pr update-branch 5 -R o/r", item.command)
 
-    def test_solo_merge_keeps_a_non_default_repo(self):
+    def test_solo_merge_command_always_names_the_repo(self):
         self.assertTrue(only(pushed=[ME]).command.endswith(" --repo o/r"))
         with mock.patch.object(status.repo_slug, "default_repo", return_value="own/repo"):
-            self.assertNotIn("--repo", status.solo_command("own/repo", 5))
+            self.assertTrue(status.solo_command("own/repo", 5).endswith(" --repo own/repo"))
 
     def test_a_moved_head_prints_no_approval_or_merge(self):
         github = FakeGitHub(pulls=[pull()])
         reads = iter([github.facts, github.facts, {**github.facts, "headRefOid": "b" * 40}])
         github.pr = lambda number: next(reads)
         self.assertEqual("python tools/factory_status.py --repo o/r", status.collect(github)[0].command)
+
+    def test_a_retargeted_pr_prints_no_approval_or_merge(self):
+        github = FakeGitHub(pulls=[pull()])
+        reads = iter([github.facts, github.facts, {**github.facts, "baseRefName": "other"}])
+        github.pr = lambda number: next(reads)
+        self.assertEqual("python tools/factory_status.py --repo o/r", status.collect(github)[0].command)
+
+    def refused_with(self, refusal, **facts):
+        with mock.patch.object(solo_merge, "assess", side_effect=refusal):
+            return only(**facts).command
+
+    def test_the_next_step_does_not_depend_on_refusal_wording(self):
+        self.assertIn("-f event=APPROVE", self.refused_with(solo_merge.NoExceptionNeeded("reworded")))
+        self.assertEqual("gh pr update-branch 5 -R o/r",
+                         self.refused_with(solo_merge.SomeoneElsesWork("reworded"), behind=True))
+        self.assertEqual("gh pr view 5 -R o/r --web", self.refused_with(solo_merge.SomeoneElsesWork("reworded")))
+        assessed = (None, ME, "amber", solo_merge.AGENT_PR, False, [solo_merge.OpenFinding("reworded")], [])
+        with mock.patch.object(solo_merge, "assess", return_value=assessed):
+            self.assertIn("solo_merge.py 5", only().command)
 
     def test_drafts_do_not_wait(self):
         self.assertEqual([], status.collect(FakeGitHub(pulls=[pull(draft=True)])))
@@ -149,6 +168,16 @@ class ReleaseTest(unittest.TestCase):
         self.assertTrue(item.command.startswith("$why = Read-Host"))
         self.assertIn('"comment=$why" }', item.command)
 
+    def waiting_why(self, path):
+        run = {"id": 4, "head_sha": HEAD, "path": path, "name": "nightly"}
+        return status.collect(FakeGitHub(waiting=[run]))[0].why
+
+    def test_only_the_release_workflow_is_described_as_on_staging(self):
+        self.assertIn("on staging", self.waiting_why(".github/workflows/60-release.yml"))
+        other = self.waiting_why(".github/workflows/nightly.yml")
+        self.assertNotIn("staging", other)
+        self.assertIn("nightly", other)
+
     def test_runs_beyond_the_first_page_are_read(self):
         runs = [self.run_of(n, None) for n in range(100)] + [self.run_of(100, "failure")]
         self.assertEqual([100], [i.number for i in status.collect(FakeGitHub(runs=runs))])
@@ -165,6 +194,13 @@ class IssueTest(unittest.TestCase):
         issues = [issue(1, "work-item", "blocked", body="Spec: docs/specs/F1/x.md\nDepends on: WI-1"),
                   issue(2, "feature"), issue(3, "work-item", "factory:builder-failed")]
         self.assertEqual([3, 2, 1], [i.number for i in status.collect(FakeGitHub(issues=issues))])
+
+    def test_work_item_depending_on_itself_is_not_shown_as_starting_automatically(self):
+        body = "Spec: docs/specs/F1/x.md\nDepends on: WI-2"
+        item = status.collect(FakeGitHub(issues=[issue(4, "work-item", "blocked", body=body, title="F1 WI-2: b")]))[0]
+        self.assertNotIn("starts by itself", item.why)
+        self.assertIn("depends on itself", item.why)
+        self.assertEqual(status.STUCK, item.rank)
 
     def test_a_fork_branch_does_not_stand_in_for_the_work_pr(self):
         pulls = [pull(5, draft=True), pull(6, draft=True, source="stranger/r")]

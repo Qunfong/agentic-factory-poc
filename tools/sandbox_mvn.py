@@ -9,7 +9,7 @@ Agent jobs hold model credentials, so model-written code must never run on the r
 caller passes reaches docker: every argument goes to the mvn inside the container. There is no option to
 open the network. Memory, writable storage and run time are capped. Standard library only: the workflow installs this one file as /usr/local/bin/sandbox-mvn.
 """
-import pathlib, signal, subprocess, sys, uuid
+import pathlib, re, signal, subprocess, sys, uuid
 
 IMAGE = "maven:3.9-eclipse-temurin-21@sha256:99e61abcff91a9b1333463bd8451fb18495d6eba9250ac66a338b518f8278320"
 CACHE_VOLUME = "factory-m2"
@@ -29,6 +29,9 @@ COPY_THEN_RUN = ('set -e; export HOME=/tmp; mkdir /tmp/work; cp -r /src/app /tmp
                  'for f in /src/*; do [ ! -f "$f" ] || cp "$f" /tmp/work/; done; '
                  f'cp -r {CACHE_PATH} {CACHE_COPY}; '
                  f'cd /tmp/work; exec timeout --kill-after={KILL_AFTER_S} {TIMEOUT_S} "$@"')
+
+
+ALREADY_GONE = re.compile(r"(Error response from daemon: |Error: )No such container: \S+\s*")
 
 
 class SandboxError(Exception):
@@ -64,18 +67,28 @@ def offline_maven(app_dir, mvn_args):
     return isolated(app_dir, ["mvn", f"-Dmaven.repo.local={CACHE_COPY}", "-o", *mvn_args])
 
 
-def remove_container(name):
+def removal_outcome(name):
     try:
         done = subprocess.run(["docker", "rm", "--force", name], stdin=subprocess.DEVNULL, capture_output=True,
                               text=True, timeout=CLEANUP_TIMEOUT_S)
     except (OSError, subprocess.TimeoutExpired):
-        return False
-    return done.returncode == 0 or "No such container" in done.stderr
+        return "failed"
+    if ALREADY_GONE.fullmatch(done.stderr):
+        return "absent"
+    return "removed" if done.returncode == 0 else "failed"
 
 
 def remove_or_report(command):
-    if not remove_container(command[command.index("--name") + 1]):
+    previous = signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    try:
+        outcome = removal_outcome(command[command.index("--name") + 1])
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+    if outcome == "failed":
         print("sandbox-mvn: the container could not be removed", file=sys.stderr)
+    elif outcome == "absent":
+        print("sandbox-mvn: no container to remove; one that docker may still be starting would stay",
+              file=sys.stderr)
 
 
 def stop_on_signal(signum, frame):

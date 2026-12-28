@@ -154,6 +154,31 @@ class ScoreTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("caught 2/2", out.getvalue())
 
+class OversizeInputTest(unittest.TestCase):
+    def test_a_diff_longer_than_the_model_gets_is_not_scored(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            diff, expected = pathlib.Path(tmp, "big.diff"), pathlib.Path(tmp, "expected.json")
+            diff.write_text("+++ b/A.java\n@@ -0,0 +1,2 @@\n+planted\n+" + "x" * b.MAX_DIFF + "\n", encoding="utf-8")
+            expected.write_text(json.dumps([{"id": "d1", "file": "A.java", "marker": "planted"}]), encoding="utf-8")
+            with unittest.mock.patch.object(b, "settings", return_value=("https://x.invalid", "k")), \
+                    unittest.mock.patch.object(b, "run_once") as call, \
+                    unittest.mock.patch.object(b.pathlib.Path, "read_text", autospec=True,
+                                               side_effect=read_real_or_prompt), \
+                    contextlib.redirect_stderr(io.StringIO()), \
+                    self.assertRaisesRegex(SystemExit, "big.diff.*longer than"):
+                b.main(["--diff-file", str(diff), "--expected", str(expected), "--config", "m",
+                        "--out", str(pathlib.Path(tmp, "r.json"))])
+        call.assert_not_called()
+
+
+REAL_READ_TEXT = pathlib.Path.read_text
+
+
+def read_real_or_prompt(path, *args, **kwargs):
+    if path.as_posix() == "factory/prompts/review.md":
+        return "system"
+    return REAL_READ_TEXT(path, *args, **kwargs)
+
 
 if __name__ == "__main__":
     unittest.main()

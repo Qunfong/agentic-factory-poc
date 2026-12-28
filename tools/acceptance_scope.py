@@ -195,6 +195,14 @@ def outside_spec_paths(feature, changed):
     return sorted({p for p in changed if not any(g.matches(p) for g in globs)})
 
 
+def changed_paths(listing):
+    lines = pathlib.Path(listing).read_text(encoding="utf-8").split("\n")
+    paths = [json.loads(line) for line in lines if line]
+    if not all(isinstance(path, str) for path in paths):
+        raise ScopeError("the changed-file list must hold one JSON string per line")
+    return paths
+
+
 def main(argv=None):
     p = argparse.ArgumentParser()
     p.add_argument("--branch", required=True, help="the PR's head branch")
@@ -202,7 +210,7 @@ def main(argv=None):
     p.add_argument("--head-specs", required=True)
     p.add_argument("--issues", required=True)
     p.add_argument("--merged", required=True)
-    p.add_argument("--changed", help="file listing the PR's changed paths, one per line")
+    p.add_argument("--changed", help="file listing the PR's changed paths, one JSON string per line")
     a = p.parse_args(argv)
     try:
         target = parse_branch(a.branch)
@@ -213,7 +221,7 @@ def main(argv=None):
             if errors:
                 raise ScopeError("\n".join(errors))
             if a.changed:
-                outside = outside_spec_paths(target.feature, pathlib.Path(a.changed).read_text(encoding="utf-8").splitlines())
+                outside = outside_spec_paths(target.feature, changed_paths(a.changed))
                 if outside:
                     raise ScopeError(f"a spec PR may not change {', '.join(outside[:10])}")
         titles = {i["number"]: i["title"] for i in json.loads(pathlib.Path(a.issues).read_text(encoding="utf-8"))}

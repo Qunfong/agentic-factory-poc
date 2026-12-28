@@ -12,6 +12,9 @@ $vars = [ordered]@{
   'AZURE_OPENAI_ENDPOINT'   = [Environment]::GetEnvironmentVariable('AZURE_OPENAI_ENDPOINT', 'User')
 }
 
+$required = 'AZURE_OPENAI_API_KEY', 'AZURE_OPENAI_ENDPOINT'
+$missing = @()
+
 function Read-Hidden($prompt) {
   $s = Read-Host $prompt -AsSecureString
   [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s))
@@ -23,7 +26,7 @@ foreach ($name in $secrets.Keys) {
   $existing = [Environment]::GetEnvironmentVariable($name, 'User')
   $val = Read-Hidden "$name - $($secrets[$name])$(if ($existing) {' [Enter keeps current]'})"
   if (-not $val) { $val = $existing }
-  if (-not $val) { Write-Host "  skipped $name"; continue }
+  if (-not $val) { Write-Host "  skipped $name"; if ($name -in $required) { $missing += $name }; continue }
   [Environment]::SetEnvironmentVariable($name, $val, 'User')
   Write-Host "  set $name locally (length $($val.Length))"
   if ($GitHub) { $val | gh secret set $name; Write-Host "  set $name in GitHub" }
@@ -33,10 +36,14 @@ foreach ($name in $secrets.Keys) {
 foreach ($name in $vars.Keys) {
   $val = Read-Host "$name [$($vars[$name])]"
   if (-not $val) { $val = $vars[$name] }
-  if (-not $val) { Write-Host "  skipped $name"; continue }
+  if (-not $val) { Write-Host "  skipped $name"; if ($name -in $required) { $missing += $name }; continue }
   [Environment]::SetEnvironmentVariable($name, $val, 'User')
   Write-Host "  set $name = $val"
   if ($GitHub) { gh variable set $name --body $val | Out-Null; Write-Host "  set $name as GitHub variable" }
 }
 
+if ($missing) {
+  Write-Warning "Not finished, missing required: $($missing -join ', '). Run the script again and enter them."
+  exit 1
+}
 Write-Host "`nDone. Open a NEW terminal so the variables are visible."

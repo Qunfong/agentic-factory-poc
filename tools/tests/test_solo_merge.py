@@ -77,6 +77,15 @@ class SoloMergeTest(unittest.TestCase):
         self.assertIn(why, out)
         self.assertEqual(github.actions, [])
 
+    def test_refusals_the_status_tool_reads_are_typed(self):
+        with self.assertRaises(solo_merge.NoExceptionNeeded):
+            solo_merge.assess(FakeGitHub(pushed=()), 7, {})
+        with self.assertRaises(solo_merge.SomeoneElsesWork):
+            solo_merge.assess(FakeGitHub(bot=False, author="stranger"), 7, {})
+        github = FakeGitHub(body=review_body(findings=[(2, "major")]))
+        refusals = solo_merge.assess(github, 7, {})[5]
+        self.assertEqual([True], [isinstance(r, solo_merge.OpenFinding) for r in refusals])
+
     def test_a_ready_pr_is_recorded_then_merged(self):
         github = FakeGitHub()
         self.assertEqual(self.merge(github)[0], 0)

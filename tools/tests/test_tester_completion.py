@@ -148,6 +148,23 @@ class CompletionCheckTest(unittest.TestCase):
         self.assertEqual([f.kind for f in findings], ["test-compile-failed"])
         self.assertIn("cannot find symbol", tester_loop.rejection_message(findings))
 
+class CompletionMvnRunsAreCountedTest(unittest.TestCase):
+    def test_every_compile_of_the_completion_check_is_counted(self):
+        self.addCleanup(sys.modules.pop, "litellm", None)
+        replies = [write_call(PATH, "class FooTest { @Test void a() {} }"), reply("done"), reply("done again")]
+        sys.modules["litellm"] = types.SimpleNamespace(completion=lambda **kwargs: replies.pop(0))
+        exits = [1, 0]
+
+        def fake_run(command, cwd, env, timeout):
+            return types.SimpleNamespace(returncode=exits.pop(0), stdout="", stderr="")
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(tester_loop, "run_keeping_tail", fake_run):
+            _, _, counts = tester_loop.run("s", {"model": "m"}, pathlib.Path(tmp), time.monotonic() + 60,
+                                           completion_check=tester_loop.CompletionCheck())
+        self.assertEqual(counts["mvn_runs"], 2)
+
+
 
 class QuietOutputTest(unittest.TestCase):
     def test_tests_incomplete_is_reported_without_leaking_content(self):
