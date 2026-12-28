@@ -94,18 +94,22 @@ Run the meter service with `mvn -f app/pom.xml spring-boot:run`. It listens on `
 
 | Endpoint | Success | Errors |
 | --- | --- | --- |
-| `POST /meters` | 201 Created, body `{"id", "type", "unit"}` | 400: `id` blank, missing or longer than 64 characters (UTF-16 code units), `type` missing or unknown (`electricity`, `solar`, `ev_charger`, `gas`, `battery`, `transformer`; case-sensitive), or unreadable JSON. 409: `id` already registered (`/problems/meter-already-registered`) |
+| `POST /meters` | 201 Created, body `{"id", "type", "unit"}` | 400: `id` blank, missing or longer than 64 characters (UTF-16 code units), exactly `health` (reserved, message `is reserved`), `type` missing or unknown (`electricity`, `solar`, `ev_charger`, `gas`, `battery`, `transformer`; case-sensitive), or unreadable JSON. 409: `id` already registered (`/problems/meter-already-registered`) |
 | `GET /meters` | 200 OK, JSON array of `{"id", "type", "unit"}` ordered by `id` (empty if none) | none specific |
 | `POST /readings` | 201 Created, body echoes the reading; 200 OK with the stored reading when `meterId`, `takenAt` and `kwh` match one | 400: `meterId` blank, missing or longer than 64 characters (UTF-16 code units), `takenAt` missing, not an ISO-8601 instant or outside `0000-01-01T00:00:00Z`..`9999-12-31T23:59:59Z`, `kwh` missing, negative, or with more than 12 integer digits or 30 decimal places, or unreadable JSON. 404: meter not registered (`/problems/meter-not-found`). 409: same meter and time with another `kwh` (`/problems/reading-conflict`). 507: new reading while the store holds `meter.limits.max-readings` readings (default 10000, all meters; `/problems/store-full`); delete readings to free room |
+| `GET /meters/health` | 200 OK, JSON array of `{"meterId", "statuses"}`, one per registered meter ordered by `meterId` (empty if none); `statuses` is `["SILENT"]` when the meter has no reading dated not after now or its latest such reading is more than 24 h old, else `["OK"]`; future-dated readings are ignored | none specific |
 | `GET /meters/{id}` | 200 OK, `{"id", "type", "unit"}` | 404: meter not registered |
 | `GET /readings?meterId={id}` | 200 OK, JSON array ordered by `takenAt` (empty if none). Optional `from`, `to` (instants, inclusive), `page` (from 0), `size` (1 to 100, default 20). Without `meterId`: all meters | 400: invalid `from`, `to`, `page` or `size` |
 | `GET /readings/latest?meterId={id}` | 200 OK, the newest reading | 400: `meterId` missing. 404: meter not registered, or no reading (`/problems/reading-not-found`) |
 | `GET /meters/{id}/consumption?from={date}&to={date}` | 200 OK, `[{"date", "kwh"}]`, one entry per UTC date | 400: date missing or not `YYYY-MM-DD`, `from` after `to`, or more than 31 dates. 404: meter not registered |
+| `GET /meters/{id}/cost?month={YYYY-MM}` | 200 OK, `{"meterId", "month", "tariffVersion", "currency", "kwh", "unroundedAmount", "amount", "bands"}` for an `electricity` or `ev_charger` meter; `bands` is `[{"band": "day", ...}, {"band": "night", ...}]` with `kwh`, `rate`, `amount`. Money values are decimal strings; only `amount` is rounded (half up, 2 decimals). Month and band are in Europe/Amsterdam time; night is Saturday, Sunday, or 23:00 to 07:00 | 400: `month` missing or not `YYYY-MM`. 404: meter not registered. 422: meter type not priced, or month before the first tariff version (`/problems/no-tariff`) |
 | `GET /readings/export` | 200 OK, all readings as CSV (`meterId,timestamp,value`) | none specific |
 | `GET /overview.html` | 200 OK, read-only overview page | none specific |
 | `GET /readings/count` | 200 OK, `{"count": n}` | none specific |
 | `GET /readings/count?meterId={id}` | 200 OK, `{"count": n}` for that meter (0 if none) | 404: meter not registered (`/problems/meter-not-found`) |
 | `DELETE /readings?meterId={id}` | 204 No Content, also when the meter has no readings | 400: `meterId` parameter missing |
+
+Cost months are Europe/Amsterdam calendar months, while daily consumption uses UTC dates. A reading at `2026-03-31T22:30:00Z` is on 2026-03-31 in `/consumption` but is billed in `2026-04` by `/cost`.
 
 Register a meter:
 

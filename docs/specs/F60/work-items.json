@@ -7,6 +7,8 @@
       "app/src/main/java/com/example/meter/MeterProblemHandler.java",
       "app/src/test/java/com/example/meter/GlobalValidationProblemTest.java"
     ],
-    "depends_on": []
+    "depends_on": [],
+    "no_scenario": ["AC-F60-1"],
+    "no_scenario_reason": "No request type in the service has a class-level constraint, so no HTTP call can trigger one. Covered by GlobalValidationProblemTest with a test-only constraint."
   }
 ]

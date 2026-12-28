@@ -9,6 +9,7 @@ from unblock import parse_dependencies  # noqa: E402
 RELEASE_WORKFLOW = "60-release.yml"
 RELEASE_FAILURES = {"failure", "timed_out", "startup_failure"}
 GATED_KINDS = {"feature", "design"}
+RELEASE_PATH = f".github/workflows/{RELEASE_WORKFLOW}"
 INTENT_GATE = "gate:intent-approved"
 STUCK_LABELS = ("factory:builder-failed", "factory:tester-failed", "escalated", "infra-failure", "blocked")
 PAGE_SIZE = 100
@@ -73,6 +74,8 @@ def pending_production(github):
                        f"-F \"environment_ids[]={pending['environment']['id']}\" -f state=approved "
                        "-f \"comment=$why\" }")
             why = "built and on staging; production waits for your approval"
+            if run.get("path", "").partition("@")[0] != RELEASE_PATH:
+                why = f"workflow run '{run.get('name')}' waits for your production approval"
             if not pending["current_user_can_approve"]:
                 why = "production waits for approval, but your account may not approve it"
                 command = f"gh run view {run['id']} -R {github.repo} --web"
@@ -82,8 +85,7 @@ def pending_production(github):
 
 def solo_command(repo, number, findings=()):
     accepts = "".join(f" --accept \"{i}=\"" for i in findings)
-    target = "" if repo == repo_slug.default_repo() else f" --repo {repo}"
-    return f"python tools/solo_merge.py {number} --reason \"{REASON}\"{accepts}{target}"
+    return f"python tools/solo_merge.py {number} --reason \"{REASON}\"{accepts} --repo {repo}"
 
 
 def open_findings(github, number):
@@ -112,7 +114,7 @@ def solo_step(github, number, facts, tier, kind, behind, refusals):
     if not behind and conclusion != "SUCCESS":
         return f"'required' is {conclusion or 'not finished'}", f"gh pr checks {number} -R {github.repo}"
     findings = open_findings(github, number) if refusals else []
-    blocking = [r for r in refusals if not r.startswith("open ")]
+    blocking = [r for r in refusals if not isinstance(r, solo_merge.OpenFinding)]
     if blocking and behind:
         return ("; ".join(blocking) + "; behind master, updating starts a new review",
                 f"gh pr update-branch {number} -R {github.repo}")
@@ -130,13 +132,14 @@ def pr_step(github, pr, facts):
     number = pr["number"]
     try:
         _, _, tier, kind, behind, refusals, _ = solo_merge.assess(github, number, {})
+    except solo_merge.NoExceptionNeeded:
+        return approve_and_merge(github, pr, facts)
+    except solo_merge.SomeoneElsesWork as refusal:
+        if github.behind(facts["headRefOid"]):
+            return f"{refusal}; behind master", f"gh pr update-branch {number} -R {github.repo}"
+        return str(refusal), f"gh pr view {number} -R {github.repo} --web"
     except solo_merge.Refused as refusal:
-        message = str(refusal)
-        if message.startswith("no exception needed"):
-            return approve_and_merge(github, pr, facts)
-        if "someone else's work" in message and github.behind(facts["headRefOid"]):
-            return message + "; behind master", f"gh pr update-branch {number} -R {github.repo}"
-        return message, f"gh pr view {number} -R {github.repo} --web"
+        return str(refusal), f"gh pr view {number} -R {github.repo} --web"
     return solo_step(github, number, facts, tier, kind, behind, refusals)
 
 
@@ -144,8 +147,9 @@ def consistent_pr_step(github, pr):
     number = pr["number"]
     facts = github.pr(number)
     step = pr_step(github, pr, facts)
-    if github.pr(number)["headRefOid"] != facts["headRefOid"]:
-        return "the head moved while this was read, run again", "python tools/factory_status.py" + (
+    latest = github.pr(number)
+    if any(latest[key] != facts[key] for key in ("headRefOid", "baseRefName")):
+        return "the head or base moved while this was read, run again", "python tools/factory_status.py" + (
             "" if github.repo == repo_slug.default_repo() else f" --repo {github.repo}")
     return step
 
@@ -174,9 +178,11 @@ def stuck_work(github, issue, pr_by_head):
     stuck = [label for label in STUCK_LABELS if label in labels_of(issue)]
     why, rank = "labelled " + ", ".join(stuck), STUCK
     command = f"gh issue view {number} -R {github.repo} --comments"
-    deps = parse_dependencies(issue["body"])[1]
+    feature, deps = parse_dependencies(issue["body"])
     if pr := pr_by_head.get(f"wi-{number}"):
         why += f"; PR #{pr} is open for it, handle that first"
+    elif stuck == ["blocked"] and any(issue["title"].startswith(f"{feature} {dep}:") for dep in deps):
+        why += "; depends on itself, so it stays blocked"
     elif stuck == ["blocked"] and deps:
         why += f"; starts by itself once {', '.join(deps)} is merged"
         rank = DEPENDENT

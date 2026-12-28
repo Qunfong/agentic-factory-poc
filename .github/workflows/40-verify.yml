@@ -148,7 +148,7 @@ jobs:
             [ "$(jq length "$RUNNER_TEMP/$f.json")" -lt 1000 ] || { echo "::error::$f list hit the 1000 limit; scope would be incomplete"; exit 1; }
           done
           [[ "$pr" =~ ^[1-9][0-9]*$ ]] || { echo "::error::no pull request number"; exit 1; }
-          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$pr/files" --jq '.[] | .filename, (.previous_filename // empty)' > "$RUNNER_TEMP/changed.txt"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$pr/files" --jq '.[] | .filename, (.previous_filename // empty) | @json' > "$RUNNER_TEMP/changed.txt"
           [ "$(wc -l < "$RUNNER_TEMP/changed.txt")" -lt 3000 ] || { echo "::error::file list hit the API limit"; exit 1; }
           python3 tools/acceptance_scope.py --changed "$RUNNER_TEMP/changed.txt" --branch "$branch" --base-specs base/docs/specs --head-specs docs/specs \
             --issues "$RUNNER_TEMP/issues.json" --merged "$RUNNER_TEMP/merged.json" | tee -a "$GITHUB_OUTPUT"

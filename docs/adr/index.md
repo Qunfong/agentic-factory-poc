@@ -33,5 +33,6 @@ Factory decisions (0002 and up) are written by the Cowork design session from `c
 | 0027 | [A work item that declares `tools/` paths is built by a person](0027-tools-work-items-are-manual.md) | Proposed | `tools/route_work_item.py`, 30-build |
 | 0028 | [Model keys stay repository secrets until ADR-0011 is built](0028-model-keys-stay-repository-secrets.md) | Accepted | agent workflows, bootstrap |
 | 0029 | [A public demo on Vercel deploys from `master` outside the release gate](0029-public-demo-deploys-outside-the-release-gate.md) | Proposed | `app/vercel.json`, `app/Dockerfile.vercel` |
+| 0030 | [Criteria listed under `no_scenario` show as `waived` in the acceptance report](0030-waived-criteria-in-the-acceptance-report.md) | Proposed | `tools/acceptance_*.py`, `docs/specs` |
 
 Proposed ADRs from the spec writer arrive as `proposed-*.md` in a spec PR; the tech lead accepts them at the plan gate.

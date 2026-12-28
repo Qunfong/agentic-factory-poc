@@ -6,11 +6,15 @@
 `run` compiles the scenarios once, then runs surefire once per AC with -Dgroups=<AC>, so a report
 belongs to the tag that selected it. All Maven and scenario output goes to L, which is never printed
 or uploaded: the public log carries only `AC-F1-3: pass|FAIL` lines and counts. It exits 1 unless
-every AC in scope has at least one scenario and all of them passed. Apart from that exit code it
-writes gate=pass to O when every AC in --gate passed, else gate=fail (ADR-0022).
+every AC in scope has at least one scenario and all of them passed, except that a
+waived:<AC ID> entry without a scenario is reported as waived and does not count (ADR-0030). Apart from that exit code it
+writes gate=pass to O when every AC in --gate passed or was waived, else gate=fail (ADR-0022, ADR-0030).
 """
 import argparse, dataclasses, enum, pathlib, shutil, subprocess, sys, time, urllib.request
 import xml.etree.ElementTree as ET
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from acceptance_scope import WAIVED_PREFIX  # noqa: E402
 
 
 class Verdict(enum.Enum):
@@ -18,6 +22,7 @@ class Verdict(enum.Enum):
     FAILED = "failed"
     NO_SCENARIO = "no scenario"
     RUN_ERROR = "run error"
+    WAIVED = "waived"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -63,17 +68,32 @@ def run_scope(scope, runner):
     return {ac: runner.run(ac) for ac in scope}
 
 
+def parse_scope(text):
+    tokens = text.split()
+    return ([t.removeprefix(WAIVED_PREFIX) for t in tokens],
+            {t.removeprefix(WAIVED_PREFIX) for t in tokens if t.startswith(WAIVED_PREFIX)})
+
+
+def waive(verdicts, waived):
+    return {ac: Verdict.WAIVED if ac in waived and v is Verdict.NO_SCENARIO else v for ac, v in verdicts.items()}
+
+
+def label(v):
+    return {Verdict.PASS: "pass", Verdict.WAIVED: "waived"}.get(v, "FAIL")
+
+
 def report(verdicts):
-    lines = [f"{ac}: {'pass' if v is Verdict.PASS else 'FAIL'}" for ac, v in verdicts.items()]
+    lines = [f"{ac}: {label(v)}" for ac, v in verdicts.items()]
     count = {v: sum(1 for x in verdicts.values() if x is v) for v in Verdict}
-    failed = len(verdicts) - count[Verdict.PASS]
-    lines.append(f"acceptance: {len(verdicts)} in scope, {count[Verdict.PASS]} pass, {failed} FAIL "
+    failed = len(verdicts) - count[Verdict.PASS] - count[Verdict.WAIVED]
+    lines.append(f"acceptance: {len(verdicts)} in scope, {count[Verdict.PASS]} pass, {failed} FAIL, "
+                 f"{count[Verdict.WAIVED]} waived "
                  f"({count[Verdict.NO_SCENARIO]} without a scenario, {count[Verdict.RUN_ERROR]} run errors)")
     return lines, failed == 0 and bool(verdicts)
 
 
 def gate_passes(verdicts, gated):
-    return all(verdicts.get(ac) is Verdict.PASS for ac in gated)
+    return all(verdicts.get(ac) in (Verdict.PASS, Verdict.WAIVED) for ac in gated)
 
 
 class Maven:
@@ -121,11 +141,11 @@ def main(argv=None):
             return 0
         print(f"::error::app did not become healthy at {a.url} within {a.timeout:g}s")
         return 1
-    scope = a.scope.split()
+    scope, waived = parse_scope(a.scope)
     if not scope:
         print("::error::acceptance: empty scope passed to run")
         return 1
-    verdicts = run_scope(scope, Maven(a.pom, a.app_url, a.log))
+    verdicts = waive(run_scope(scope, Maven(a.pom, a.app_url, a.log)), waived)
     lines, ok = report(verdicts)
     print("\n".join(lines))
     if a.github_output:

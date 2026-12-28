@@ -15,3 +15,4 @@ rules:
   - {pattern: ".claude/**", tier: red, owner: security-owner}
   - {pattern: "AGENTS.md", tier: red, owner: security-owner}
   - {pattern: "CLAUDE.md", tier: red, owner: security-owner}
+  - {pattern: "app/src/main/resources/tariffs.yaml", tier: red, owner: domain-owner}

@@ -157,6 +157,8 @@ def main(argv=None):
               for path in a.diff_file]
     for name, read in diffs:
         diff = read()
+        if expected is not None and len(diff) > MAX_DIFF:
+            sys.exit(f"{name} is longer than the {MAX_DIFF} characters the model gets; not scored")
         defects = locate(diff, expected) if expected is not None else None
         user = review_user("", diff[:MAX_DIFF])
         for config in configs:

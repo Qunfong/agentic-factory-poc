@@ -86,8 +86,8 @@ jobs:
           {
             lt='&lt;'
             python3 tools/build_prompt.py design-writer
-            echo; echo "## Design idea #$ISSUE: ${TITLE//</"$lt"}"
-            echo '<untrusted-issue-text>'; echo "${BODY//</"$lt"}"; echo '</untrusted-issue-text>'
+            echo; echo "## Design idea #$ISSUE"
+            echo '<untrusted-issue-text>'; echo "Title: ${TITLE//</"$lt"}"; echo; echo "${BODY//</"$lt"}"; echo '</untrusted-issue-text>'
           } > "$RUNNER_TEMP/prompt.md"
           echo "PROMPT_FILE=$RUNNER_TEMP/prompt.md" >> "$GITHUB_ENV"
       - name: Design writer (Claude, read-only token)
