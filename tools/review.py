@@ -15,8 +15,13 @@ import html, json, os, pathlib, re, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from publish import TEST_ROOT  # noqa: E402
+
 MARKER = "<!-- factory-ai-review -->"
 HUMAN_REVIEW = "needs-human-review"
+NEW_FILE_STATUSES = ("added", "copied")
+EXISTING_TEST_NOTE = "This work-item PR changes a test that existed before it: a person must review it."
 INFRA_FAILURE = "infra-failure"
 TRANSIENT_STATUS = frozenset({408, 429, 500, 502, 503, 504})
 TIMEOUT_ERRORS = frozenset({"Timeout", "APITimeoutError", "TimeoutError"})
@@ -179,7 +184,8 @@ def merge_decision(pr_labels, plan, result):
         return False, "not a work-item PR (no agent label)"
     labels = labels_for(plan, result)
     if HUMAN_REVIEW in labels:
-        return False, "needs a person (red tier, missing family, incomplete review or unverified finding)"
+        return False, ("needs a person (red tier, changed existing test, missing family, incomplete review "
+                       "or unverified finding)")
     if INFRA_FAILURE in labels or len(result.answered) < plan.wanted:
         return False, "not every reviewer family answered"
     blocking = [f for f in result.findings
@@ -187,6 +193,17 @@ def merge_decision(pr_labels, plan, result):
     if blocking:
         return False, f"{len(blocking)} blocker/major finding(s) agreed or verified: " + ", ".join(f"#{f['id']}" for f in blocking)
     return True, "complete review, no blocker/major finding"
+
+
+def modifies_existing_test(files):
+    return any(f["status"] not in NEW_FILE_STATUSES
+               and any((f.get(key) or "").startswith(TEST_ROOT) for key in ("filename", "previous_filename"))
+               for f in files)
+
+
+def pr_files(repo, number):
+    listing = gh("api", f"repos/{repo}/pulls/{number}/files", "--paginate", "--jq", ".[] | @json")
+    return [json.loads(line) for line in listing.splitlines() if line]
 
 
 def write_merge_outputs(pr_number, head_sha, ok, reason):
@@ -500,7 +517,10 @@ def main():
     pr, head_sha = find_pr(repo)
     tier = tier_of(pr, repo)
     tier_cfg = cfg["review"][tier]
+    pr_labels = {l["name"] for l in pr["labels"]}
+    held = "agent" in pr_labels and modifies_existing_test(pr_files(repo, pr["number"]))
     if not tier_cfg.get("reviewers"):
+        add_labels(repo, pr["number"], [HUMAN_REVIEW] if held else [])
         print(f"tier {tier}: no AI review")
         return
     plan = plan_review(tier_cfg, available_families(cfg["families"], os.environ))
@@ -515,6 +535,9 @@ def main():
         return parsed, (getattr(usage, "prompt_tokens", 0) or 0, getattr(usage, "completion_tokens", 0) or 0)
 
     plan, diff, cut = clip(plan, gh("pr", "diff", str(pr["number"]), "-R", repo))
+    if held:
+        plan = replace(plan, human_review=True)
+    note = " ".join(x for x in (cut, EXISTING_TEST_NOTE if held else "") if x)
     spec = ""
     m = re.search(r"docs/specs/F\d+", pr.get("body", "") or "")
     if m and pathlib.Path(m.group(0), "spec.md").exists():
@@ -529,14 +552,14 @@ def main():
     add_labels(repo, pr["number"], labels)
     if INFRA_FAILURE not in labels:
         gh("api", "-X", "DELETE", f"repos/{repo}/issues/{pr['number']}/labels/{INFRA_FAILURE}", check=False)
-    post(repo, pr["number"], render(tier, plan, result, head_sha, cut, run_url))
+    post(repo, pr["number"], render(tier, plan, result, head_sha, note, run_url))
     record.update(record_of(plan, result), outcome="reviewed" if is_complete(result) else "incomplete", labels=labels)
     pathlib.Path("run-record.json").write_text(json.dumps(record, indent=2))
     if not is_complete(result):
         print(f"::error::review incomplete: {len(result.answered)} of {plan.wanted} reviewers answered")
         sys.exit(1)
     print(f"posted {len(result.findings)} findings; labels: {', '.join(labels) or 'none'}")
-    ok, reason = merge_decision({l["name"] for l in pr["labels"]}, plan, result)
+    ok, reason = merge_decision(pr_labels, plan, result)
     write_merge_outputs(pr["number"], head_sha, ok, reason)
 
 

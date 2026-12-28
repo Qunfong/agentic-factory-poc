@@ -2,8 +2,9 @@
 
 Runs the tester role as a tool-calling loop on the model factory/models.yaml gives it. That family's
 tools_api picks Chat Completions (litellm, the default) or the Responses API (tools/responses_api.py).
-Tools: read_file, list_files (read anywhere in the repo), write_file (new files, or files
-written earlier in the same run, under app/src/test/**) and run_mvn (a fixed argument allow-list). No shell, no network tool, no git.
+Tools: read_file, list_files (read anywhere in the repo), write_file (new files, files
+written earlier in the same run, or existing test files the work item declares in Paths:, all under
+app/src/test/**) and run_mvn (a fixed argument allow-list). No shell, no network tool, no git.
 
 Path rules are enforced here (reject .., absolute paths, anything outside app/src/test/** for
 writes) and again by the publish guard (tools/check_paths.py) downstream; this loop is not
@@ -18,7 +19,7 @@ commit, outside the checkout): a container with no network, no environment and n
 but a read-only app/. The loop holds the model key, so code the model wrote never runs on this host.
 run_mvn's child process also has the key removed from its environment (Decision 6). Docker is required.
 
-Usage: tools/tester_loop.py --prompt-file FILE --charter FILE --out FILE [--repo-root DIR]
+Usage: tools/tester_loop.py --prompt-file FILE --charter FILE --out FILE [--repo-root DIR] [--issue-paths LIST]
 """
 import argparse, json, os, pathlib, re, signal, subprocess, sys, threading, time
 
@@ -26,11 +27,14 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from check_paths import compile_glob, unsafe  # noqa: E402
 from check_tester_output import (  # noqa: E402
     TEST_COMPILE_ARGS, TEST_COMPILE_FAILED, Finding, methodless_test_files)
+from publish import split_issue_paths, method_count_drop, tester_modifiable_paths  # noqa: E402
 from review import InfraFailure, completion_args, with_backoff  # noqa: E402
 import responses_api  # noqa: E402
 from sandbox_mvn import CLEANUP_TIMEOUT_S, HOST_DEADLINE_S  # noqa: E402
 
 WRITE_GLOB = compile_glob("app/src/test/**")
+BASE_REV = "HEAD"
+TEST_METHOD_DROPPED = "test-method-dropped"
 TEST_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.$]*(#[A-Za-z_][A-Za-z0-9_]*)?$")
 SCRUBBED_ENV_KEYS = ("AZURE_OPENAI_API_KEY",)
 MAX_TURNS = 60          # backstop only; the charter's max_active_minutes is the real limit
@@ -58,8 +62,9 @@ TOOLS = [
         "parameters": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}}},
     {"type": "function", "function": {
         "name": "write_file",
-        "description": "Create a test file under app/src/test/**, or rewrite one you created in this run. "
-                       "Fails for any other existing file.",
+        "description": "Create a test file under app/src/test/**, rewrite one you created in this run, or "
+                       "rewrite an existing test file the work item lists in its Paths: line, keeping every "
+                       "test method. Fails for any other existing file.",
         "parameters": {"type": "object",
                        "properties": {"path": {"type": "string"}, "content": {"type": "string"}},
                        "required": ["path", "content"]}}},
@@ -120,7 +125,11 @@ def passes_through_link(repo_root, path):
         return True
 
 
-def validate_write_path(repo_root, path, own=frozenset()):
+def modifiable_tests(repo_root, issue_paths):
+    return frozenset(tester_modifiable_paths(split_issue_paths(issue_paths), BASE_REV, cwd=repo_root))
+
+
+def validate_write_path(repo_root, path, own=frozenset(), modifiable=frozenset()):
     reason = unsafe(path)
     if reason:
         return f"bad path {path!r}: {reason}"
@@ -128,7 +137,7 @@ def validate_write_path(repo_root, path, own=frozenset()):
         return f"write outside app/src/test/**: {path!r}"
     if passes_through_link(repo_root, path):
         return f"refuses a path through a link: {path!r}"
-    if path not in own and (repo_root / path).exists():
+    if path not in own | modifiable and (repo_root / path).exists():
         return f"refuses to overwrite an existing file: {path!r}"
     return None
 
@@ -164,8 +173,8 @@ def list_files(repo_root, path):
     return sorted(out)
 
 
-def write_file(repo_root, path, content, own=frozenset()):
-    err = validate_write_path(repo_root, path, own)
+def write_file(repo_root, path, content, own=frozenset(), modifiable=frozenset()):
+    err = validate_write_path(repo_root, path, own, modifiable)
     if err:
         raise ToolError(err)
     full = repo_root / path
@@ -264,12 +273,12 @@ def run_mvn(repo_root, args):
 DISPATCH = {"read_file": read_file, "list_files": list_files, "write_file": write_file, "run_mvn": run_mvn}
 
 
-def call_tool(repo_root, name, args, written=frozenset()):
+def call_tool(repo_root, name, args, written=frozenset(), modifiable=frozenset()):
     fn = DISPATCH.get(name)
     if fn is None:
         raise ToolError(f"unknown tool: {name!r}")
     if name == "write_file":
-        args = {**args, "own": written}
+        args = {**args, "own": written, "modifiable": modifiable}
     return fn(repo_root, **args)
 
 
@@ -283,10 +292,21 @@ class TestsIncomplete(Exception):
 class CompletionCheck:
     mvn_runs = 0
 
+    def __init__(self, modifiable=frozenset()):
+        self.modifiable = modifiable
+
     def __call__(self, repo_root, written):
-        findings = methodless_test_files(repo_root, written, exempt_stubs=True) + compile_findings(repo_root)
+        findings = (methodless_test_files(repo_root, written - self.modifiable, exempt_stubs=True)
+                    + dropped_test_methods(repo_root, written & self.modifiable)
+                    + compile_findings(repo_root))
         self.mvn_runs += 1
         return findings
+
+
+def dropped_test_methods(repo_root, paths):
+    drops = ((path, method_count_drop(path, BASE_REV, (repo_root / path).read_text(encoding="utf-8"), cwd=repo_root))
+             for path in sorted(paths))
+    return [Finding(path, TEST_METHOD_DROPPED, detail) for path, detail in drops if detail]
 
 
 def compile_findings(repo_root):
@@ -375,7 +395,8 @@ class ResponsesSession:
 SESSIONS = {"chat": ChatSession, "responses": ResponsesSession}
 
 
-def run(system_prompt, model_args, repo_root, deadline, max_turns=MAX_TURNS, completion_check=None, api="chat"):
+def run(system_prompt, model_args, repo_root, deadline, max_turns=MAX_TURNS, completion_check=None, api="chat",
+        modifiable=frozenset()):
     """Drive the tool loop. Returns (final_text, transcript, counts); raises InfraFailure."""
     session = SESSIONS[api](system_prompt, model_args)
     transcript = [{"role": "system", "content": system_prompt}, {"role": "user", "content": BEGIN_MESSAGE}]
@@ -410,7 +431,7 @@ def run(system_prompt, model_args, repo_root, deadline, max_turns=MAX_TURNS, com
             call_id = call["id"] if isinstance(call, dict) else call.id
             try:
                 args = json.loads(raw_args or "{}")
-                result = call_tool(repo_root, name, args, written)
+                result = call_tool(repo_root, name, args, written, modifiable)
                 if name == "write_file":
                     counts["files_written"] += 1
                     counts["own_file_rewrites"] += args["path"] in written
@@ -448,6 +469,7 @@ def main(argv=None):
     p.add_argument("--models-file", default="factory/models.yaml")
     p.add_argument("--out", required=True)
     p.add_argument("--repo-root", default=".")
+    p.add_argument("--issue-paths", default="", help="comma-separated, from the issue's own Paths: line")
     p.add_argument("--key-file", help="file holding the model key; read once, then deleted. "
                                       "Required unless the key is already in the environment "
                                       "(only for local testing - never pass the key via env: in CI).")
@@ -464,13 +486,16 @@ def main(argv=None):
     os.environ.pop(family["secret"], None)
     api = responses_api.tools_api(family)
     system_prompt = pathlib.Path(a.prompt_file).read_text(encoding="utf-8")
+    modifiable = modifiable_tests(repo_root, a.issue_paths)
 
-    print(f"tester: starting (model {model_args['model']}, {api} API, limit {max_minutes}m)")
+    print(f"tester: starting (model {model_args['model']}, {api} API, limit {max_minutes}m, "
+          f"{len(modifiable)} existing test file(s) declared)")
     deadline = time.monotonic() + max_minutes * 60
     status, final_text, transcript, counts = "success", "", [], {}
     try:
         final_text, transcript, counts = run(system_prompt, model_args, repo_root, deadline,
-                                             completion_check=CompletionCheck(), api=api)
+                                             completion_check=CompletionCheck(modifiable), api=api,
+                                             modifiable=modifiable)
     except TestsIncomplete as e:
         status, final_text, transcript, counts = "tests-incomplete", str(e), e.transcript, e.counts
     except InfraFailure as e:
