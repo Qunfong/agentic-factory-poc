@@ -85,6 +85,47 @@ class CanonicalRulesTest(unittest.TestCase):
                 self.assertIn("::error::semgrep ruleset unreadable", done.stdout)
                 self.assertIsNone(out)
 
+    def refused(self, text, reason):
+        done, out = self.run_tool(text)
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertIn("::error::semgrep ruleset unreadable", done.stdout)
+        self.assertIn(reason, done.stdout)
+        self.assertIsNone(out)
+
+    def test_a_key_that_appears_twice_is_refused_in_both_serialisations(self):
+        for text in ('{"rules":[{"id":"a","id":"b"}]}', '{"rules":[{"id":"a"}],"rules":[{"id":"b"}]}',
+                     "rules:\n- id: a\n  id: b\n", "rules:\n- id: a\nrules:\n- id: b\n"):
+            with self.subTest(text=text):
+                self.refused(text, "duplicate key")
+
+    def test_a_merge_key_is_refused(self):
+        for text in ("base: &b {severity: ERROR}\nrules:\n- id: a\n  <<: *b\n",
+                     "base: &b {severity: ERROR}\nrules:\n- id: a\n  !!merge <<: *b\n"):
+            with self.subTest(text=text):
+                self.refused(text, "merge key")
+
+    def test_a_quoted_merge_sign_is_an_ordinary_key(self):
+        self.assertEqual(json.loads(self.canonical('rules:\n- id: a\n  "<<": x\n')),
+                         {"rules": [{"id": "a", "<<": "x"}]})
+
+    def test_an_output_that_cannot_be_written_is_reported_like_other_errors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = pathlib.Path(tmp, "raw")
+            source.write_text(JSON_FORM, encoding="utf-8")
+            done = subprocess.run([sys.executable, str(TOOL), str(source), tmp], capture_output=True,
+                                  encoding="utf-8", errors="replace")
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn("::error::semgrep ruleset not written", done.stdout)
+        self.assertNotIn("Traceback", done.stderr)
+
+    def test_an_unsafe_tag_executes_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            marker = pathlib.Path(tmp, "executed")
+            done, out = self.run_tool(f"!!python/object/apply:os.mkdir ['{marker.as_posix()}']")
+            self.assertEqual(done.returncode, 1, done.stderr)
+            self.assertFalse(marker.exists())
+            self.assertIsNone(out)
+
 
 if __name__ == "__main__":
     unittest.main()

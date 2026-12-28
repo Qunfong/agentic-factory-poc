@@ -234,8 +234,10 @@ def run_keeping_tail(command, cwd, env, timeout):
     try:
         proc.wait(timeout)
     except BaseException:
-        stop_tree(proc)
-        drained(readers)
+        try:
+            stop_tree(proc)
+        finally:
+            drained(readers)
         raise
     if not drained(readers):
         signal_tree(proc, KILL_SIGNAL)
@@ -288,13 +290,17 @@ class TestsIncomplete(Exception):
 
 
 class CompletionCheck:
+    mvn_runs = 0
+
     def __init__(self, modifiable=frozenset()):
         self.modifiable = modifiable
 
     def __call__(self, repo_root, written):
-        return (methodless_test_files(repo_root, written - self.modifiable, exempt_stubs=True)
-                + dropped_test_methods(repo_root, written & self.modifiable)
-                + compile_findings(repo_root))
+        findings = (methodless_test_files(repo_root, written - self.modifiable, exempt_stubs=True)
+                    + dropped_test_methods(repo_root, written & self.modifiable)
+                    + compile_findings(repo_root))
+        self.mvn_runs += 1
+        return findings
 
 
 def dropped_test_methods(repo_root, paths):
@@ -396,7 +402,7 @@ def run(system_prompt, model_args, repo_root, deadline, max_turns=MAX_TURNS, com
     transcript = [{"role": "system", "content": system_prompt}, {"role": "user", "content": BEGIN_MESSAGE}]
     counts = {"turns": 0, "tool_calls": 0, "files_written": 0, "mvn_runs": 0, "completion_rejections": 0,
               "own_file_rewrites": 0}
-    written, pending = set(), []
+    written, pending, mvn_runs_by_tool = set(), [], 0
     for _ in range(max_turns):
         if time.monotonic() > deadline:
             raise limit_reached("tester: wall-clock limit reached before the model finished",
@@ -410,6 +416,7 @@ def run(system_prompt, model_args, repo_root, deadline, max_turns=MAX_TURNS, com
                 pending = completion_check(repo_root, written) if completion_check else []
             except OSError as e:
                 raise InfraFailure(f"tester: completion check could not run: {type(e).__name__}") from e
+            counts["mvn_runs"] = mvn_runs_by_tool + getattr(completion_check, "mvn_runs", 0)
             if not pending:
                 return msg.get("content") or "", transcript, counts
             counts["completion_rejections"] += 1
@@ -430,6 +437,7 @@ def run(system_prompt, model_args, repo_root, deadline, max_turns=MAX_TURNS, com
                     counts["own_file_rewrites"] += args["path"] in written
                     written.add(args["path"])
                 if name == "run_mvn":
+                    mvn_runs_by_tool += 1
                     counts["mvn_runs"] += 1
                 content = result if isinstance(result, str) else json.dumps(result)
             except (ToolError, json.JSONDecodeError, TypeError, OSError, UnicodeError) as e:
