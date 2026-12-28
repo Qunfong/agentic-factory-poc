@@ -33,6 +33,23 @@ def linux_docker():
     return done.stdout.strip() == "linux"
 
 
+DOWNLOAD_FAILED = re.compile(
+    r"Could not transfer (?:artifact|metadata) [^\n]*?"
+    r"(?:status(?: code)?: (?:429|5\d\d)\b|Connect(?:ion)? (?:timed out|reset|refused)|Read timed out|"
+    r"Temporary failure in name resolution|Unknown host)")
+
+
+def fetch_dependencies(test, command):
+    fetched = subprocess.run(command, capture_output=True, text=True, timeout=240)
+    output = fetched.stdout + fetched.stderr
+    failure = DOWNLOAD_FAILED.search(output) if fetched.returncode else None
+    if failure:
+        reason = f"offline build not checked, the Maven repository was unavailable: {failure.group(0)[-200:]}"
+        print(f"::warning::{reason}", flush=True)
+        test.skipTest(reason)
+    test.assertEqual(fetched.returncode, 0, output[-2000:])
+
+
 class Repo(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -62,8 +79,7 @@ class OfflineBuildTest(DockerRepo):
             (self.root / path).write_text(source)
         broken = self.app / "src/main/java/prime/Broken.java"
         broken.write_text("does not compile")
-        fetched = subprocess.run(sandbox_fetch.fetch_command(self.app), capture_output=True, text=True, timeout=240)
-        self.assertEqual(fetched.returncode, 0, (fetched.stdout + fetched.stderr)[-2000:])
+        fetch_dependencies(self, sandbox_fetch.fetch_command(self.app))
         broken.unlink()
         for goals in (["clean", "verify"], ["test", "-Dtest=OtherTest#primes"]):
             done = subprocess.run(sandbox_mvn.offline_maven(self.app, ["-B", "-q", "-f", "app/pom.xml", *goals]),
@@ -193,6 +209,99 @@ class CommandTest(Repo):
     def test_only_the_fetch_has_network(self):
         command = sandbox_fetch.fetch_command(self.app)
         self.assertEqual(command[command.index("--network") + 1], "bridge")
+
+class CancellationTest(Repo):
+    def test_an_absent_container_after_a_cancellation_is_warned_about(self):
+        command = sandbox_mvn.offline_maven(self.app, COMPILE)
+        gone = subprocess.CompletedProcess([], 1, "", "Error response from daemon: No such container: x")
+        stderr = io.StringIO()
+        with unittest.mock.patch.object(sandbox_mvn.subprocess, "run", side_effect=[SystemExit(124), gone]), \
+                contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit):
+            sandbox_mvn.run_with_deadline(command)
+        self.assertIn("may still be starting", stderr.getvalue())
+
+    def test_a_termination_signal_cannot_abort_the_removal(self):
+        command = sandbox_mvn.offline_maven(self.app, COMPILE)
+        before = signal.getsignal(signal.SIGTERM)
+        during = []
+
+        def run(args, **kwargs):
+            if args[1] == "run":
+                raise subprocess.TimeoutExpired(args, 1)
+            during.append(signal.getsignal(signal.SIGTERM))
+            return subprocess.CompletedProcess(args, 0, "", "")
+
+        with unittest.mock.patch.object(sandbox_mvn.subprocess, "run", run), \
+                contextlib.redirect_stderr(io.StringIO()):
+            sandbox_mvn.run_with_deadline(command)
+        self.assertEqual(during, [signal.SIG_IGN])
+        self.assertEqual(signal.getsignal(signal.SIGTERM), before)
+
+    def test_the_gone_message_inside_another_error_is_still_a_failed_removal(self):
+        other = subprocess.CompletedProcess([], 1, "", "permission denied while handling 'No such container' lookup")
+        with unittest.mock.patch.object(sandbox_mvn.subprocess, "run", return_value=other), \
+                contextlib.redirect_stderr(io.StringIO()) as stderr:
+            sandbox_mvn.remove_or_report(sandbox_mvn.offline_maven(self.app, COMPILE))
+        self.assertIn("could not be removed", stderr.getvalue())
+
+    def test_the_output_readers_are_joined_even_when_the_process_cannot_be_stopped(self):
+        stuck = tester_loop.ToolError("stuck")
+        real_drained, joined = tester_loop.drained, []
+        started = []
+        real_popen = subprocess.Popen
+
+        def popen(*args, **kwargs):
+            started.append(real_popen(*args, **kwargs))
+            return started[-1]
+
+        def cannot_stop(proc):
+            proc.kill()
+            proc.wait()
+            raise stuck
+
+        with unittest.mock.patch.object(tester_loop.subprocess, "Popen", popen), \
+                unittest.mock.patch.object(tester_loop, "stop_tree", cannot_stop), \
+                unittest.mock.patch.object(tester_loop, "drained",
+                                           lambda readers: joined.append(real_drained(readers))), \
+                self.assertRaises(tester_loop.ToolError):
+            tester_loop.run_keeping_tail([sys.executable, "-c", "import time; time.sleep(60)"], ROOT,
+                                         dict(os.environ), 1)
+        self.assertEqual(joined, [True])
+
+
+THROTTLED = ("[ERROR] Plugin org.apache.maven.plugins:maven-clean-plugin:3.4.0 or one of its dependencies could not "
+             "be resolved: Could not transfer artifact org.apache.maven.plugins:maven-clean-plugin:pom:3.4.0 from/to "
+             "central (https://repo.maven.apache.org/maven2): status code: 429, reason phrase: Too Many Requests (429)")
+
+
+class DependencyDownloadTest(unittest.TestCase):
+    def fetch(self, code, output):
+        done = subprocess.CompletedProcess([], code, output, "")
+        stdout = io.StringIO()
+        with unittest.mock.patch.object(subprocess, "run", return_value=done), contextlib.redirect_stdout(stdout):
+            try:
+                fetch_dependencies(self, ["docker"])
+            except unittest.SkipTest as skipped:
+                return str(skipped), stdout.getvalue()
+        return None, stdout.getvalue()
+
+    def test_an_unavailable_repository_skips_with_a_visible_warning(self):
+        for output in (THROTTLED, THROTTLED.replace("429, reason phrase: Too Many Requests (429)", "503"),
+                       "Could not transfer artifact a:b:pom:1 from/to central (x): Connect timed out"):
+            with self.subTest(output=output[-60:]):
+                skipped, said = self.fetch(1, output)
+                self.assertIn("offline build not checked", skipped)
+                self.assertTrue(said.startswith("::warning::"), said)
+
+    def test_any_other_fetch_failure_still_fails(self):
+        for output in ("[ERROR] COMPILATION ERROR", THROTTLED.replace("429", "404"),
+                       "Tests failed: expected status code: 503"):
+            with self.subTest(output=output[-60:]), self.assertRaises(AssertionError):
+                self.fetch(1, output)
+
+    def test_a_successful_fetch_goes_on(self):
+        self.assertEqual(self.fetch(0, ""), (None, ""))
+
 
 
 class TesterLoopUsesTheSandboxTest(unittest.TestCase):

@@ -22,10 +22,36 @@ for tag, pattern in (("null", r"~|null|Null|NULL|"),
     JsonScalarLoader.add_implicit_resolver(f"tag:yaml.org,2002:{tag}", re.compile(rf"^(?:{pattern})$"), None)
 
 
+MERGE_TAG = "tag:yaml.org,2002:merge"
+
+
+def refuse_duplicates(keys):
+    seen = set()
+    for key in keys:
+        if key in seen:
+            raise ValueError(f"duplicate key {key!r}")
+        seen.add(key)
+
+
+def unique_mapping(pairs):
+    refuse_duplicates(key for key, _ in pairs)
+    return dict(pairs)
+
+
+def construct_unique_mapping(loader, node):
+    if any(key.tag == MERGE_TAG or (key.value == "<<" and not key.style) for key, _ in node.value):
+        raise ValueError("merge key `<<` is not supported")
+    refuse_duplicates([(key.tag, key.value) for key, _ in node.value if isinstance(key, yaml.ScalarNode)])
+    yield from loader.construct_yaml_map(node)
+
+
+JsonScalarLoader.add_constructor("tag:yaml.org,2002:map", construct_unique_mapping)
+
+
 def parse(data):
     try:
-        return json.loads(data)
-    except ValueError:
+        return json.loads(data, object_pairs_hook=unique_mapping)
+    except (json.JSONDecodeError, UnicodeDecodeError):
         return yaml.load(data, Loader=JsonScalarLoader)
 
 
@@ -47,7 +73,11 @@ def main(argv=None):
     except (OSError, ValueError, TypeError, yaml.YAMLError) as error:
         print(f"::error::semgrep ruleset unreadable: {' '.join(str(error).split())}")
         return 1
-    pathlib.Path(a.canonical).write_bytes(out)
+    try:
+        pathlib.Path(a.canonical).write_bytes(out)
+    except OSError as error:
+        print(f"::error::semgrep ruleset not written: {' '.join(str(error).split())}")
+        return 1
     return 0
 
 
