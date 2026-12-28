@@ -110,32 +110,41 @@ def builder_allowed_paths(paths):
     return allowed
 
 
-def is_blob(rev_path):
-    result = git("cat-file", "-t", rev_path, check=False)
+def split_issue_paths(text):
+    return [p.strip() for p in text.split(",") if p.strip()]
+
+
+def is_blob(rev_path, cwd=None):
+    result = git("cat-file", "-t", rev_path, check=False, cwd=cwd)
     return result.returncode == 0 and result.stdout.strip() == "blob"
 
 
-def tester_modifiable_paths(paths, base_sha):
+def tester_modifiable_paths(paths, base_sha, cwd=None):
     return sorted({p for p in paths
                    if p.startswith(TEST_ROOT) and not unsafe(p) and not any(c in p for c in GLOB_CHARS)
-                   and is_blob(f"{base_sha}:{p}")})
+                   and is_blob(f"{base_sha}:{p}", cwd)})
 
 
 def count_test_methods(java_source):
     return len(TEST_ANNOTATION_RE.findall(JAVA_LITERAL_OR_COMMENT_RE.sub(" ", java_source)))
 
 
+def method_count_drop(path, base_sha, source, cwd=None):
+    before = count_test_methods(git("show", f"{base_sha}:{path}", cwd=cwd).stdout)
+    after = count_test_methods(source)
+    return f"test method count for {path} dropped from {before} to {after}" if after < before else ""
+
+
 def check_test_method_counts(paths, base_sha):
     changed = git("diff", "--cached", "--name-only", "-z", "--no-renames", "--diff-filter=M", base_sha).stdout
     for path in sorted(set(paths) & set(changed.split("\0"))):
-        before = count_test_methods(git("show", f"{base_sha}:{path}").stdout)
-        after = count_test_methods(git("show", f":{path}").stdout)
-        if after < before:
-            raise Rejected(f"test method count for {path} dropped from {before} to {after}")
+        drop = method_count_drop(path, base_sha, git("show", f":{path}").stdout)
+        if drop:
+            raise Rejected(drop)
 
 
-def git(*args, check=True):
-    r = subprocess.run(["git", *args], capture_output=True, text=True, encoding="utf-8")
+def git(*args, check=True, cwd=None):
+    r = subprocess.run(["git", *args], capture_output=True, text=True, encoding="utf-8", cwd=cwd)
     if check and r.returncode:
         raise Rejected(f"git {args[0]} failed: {r.stderr.strip()[:500]}")
     return r
@@ -266,7 +275,7 @@ def main():
     p.add_argument("--tester-model", default="")
     p.add_argument("--issue-paths", default="", help="comma-separated, from the issue's own Paths: line")
     a = p.parse_args()
-    issue_paths = [p.strip() for p in a.issue_paths.split(",") if p.strip()]
+    issue_paths = split_issue_paths(a.issue_paths)
     try:
         role, branch = publish(a.role, a.issue, a.round, a.base_sha, a.patch, a.trusted,
                                a.tester_model, os.environ.get("GITHUB_RUN_ID", ""), issue_paths)

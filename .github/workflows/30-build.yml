@@ -192,7 +192,8 @@ jobs:
           TRANSCRIPT_FILE: ${{ runner.temp }}/out/tester-transcript.json
         run: |
           mkdir -p "$RUNNER_TEMP/out"
-          python3 tools/tester_loop.py --prompt-file "$PROMPT_FILE" --charter factory/charters/tester.yaml --out "$TRANSCRIPT_FILE" --key-file "$AZURE_OPENAI_KEY_FILE"
+          ISSUE_PATHS=$(jq -r '.body' "$RUNNER_TEMP/wi-input/issue.json" | sed -n 's/^Paths: //p')
+          python3 tools/tester_loop.py --prompt-file "$PROMPT_FILE" --charter factory/charters/tester.yaml --out "$TRANSCRIPT_FILE" --key-file "$AZURE_OPENAI_KEY_FILE" --issue-paths "$ISSUE_PATHS"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: run-record-tester-transcript-${{ github.run_id }}
