@@ -50,11 +50,29 @@ public final class MonthlyCost {
         return night ? Band.NIGHT : Band.DAY;
     }
 
+    /** Sign of the amounts. kwh and rate are never negated. */
+    public enum Direction {
+        CHARGE, CREDIT;
+
+        /** CHARGE: value unchanged; CREDIT: value.negate() (BigDecimal has no -0, so zero stays "0.00"). */
+        BigDecimal apply(BigDecimal value) {
+            return this == CREDIT ? value.negate() : value;
+        }
+    }
+
+    /** Same as calculate(month, rates, readings, Direction.CHARGE). */
+    public static Result calculate(YearMonth month, Tariffs.Rates rates, Collection<ReadingController.Reading> readings) {
+        return calculate(month, rates, readings, Direction.CHARGE);
+    }
+
     /**
      * Keeps readings with localMonth(takenAt) == month and sums kwh and kwh x rate per band, exactly.
-     * unroundedAmount = day.amount + night.amount; amount = unroundedAmount.setScale(2, HALF_UP).
+     * Band amount = direction.apply(kwh x rate); kwh and rate stay positive.
+     * unroundedAmount = day.amount + night.amount; amount = unroundedAmount.setScale(2, HALF_UP),
+     * so a half cent goes away from zero for charges and credits.
      */
-    public static Result calculate(YearMonth month, Tariffs.Rates rates, Collection<ReadingController.Reading> readings) {
+    public static Result calculate(YearMonth month, Tariffs.Rates rates,
+                                   Collection<ReadingController.Reading> readings, Direction direction) {
         BigDecimal dayKwh = BigDecimal.ZERO;
         BigDecimal nightKwh = BigDecimal.ZERO;
         for (ReadingController.Reading r : readings) {
@@ -68,8 +86,9 @@ public final class MonthlyCost {
             }
         }
         // sum of kwh x rate equals (sum of kwh) x rate exactly, since BigDecimal add and multiply are exact
-        BandTotal day = new BandTotal(Band.DAY, dayKwh, rates.day(), dayKwh.multiply(rates.day()));
-        BandTotal night = new BandTotal(Band.NIGHT, nightKwh, rates.night(), nightKwh.multiply(rates.night()));
+        BandTotal day = new BandTotal(Band.DAY, dayKwh, rates.day(), direction.apply(dayKwh.multiply(rates.day())));
+        BandTotal night = new BandTotal(Band.NIGHT, nightKwh, rates.night(),
+                direction.apply(nightKwh.multiply(rates.night())));
         BigDecimal unrounded = day.amount().add(night.amount());
         return new Result(dayKwh.add(nightKwh), unrounded, unrounded.setScale(2, RoundingMode.HALF_UP), day, night);
     }
