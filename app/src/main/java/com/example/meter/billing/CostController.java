@@ -19,8 +19,10 @@ import java.util.regex.Pattern;
 
 @RestController
 public class CostController {
-    /** Types priced by this feature; feature 3 (solar credits) adds SOLAR. */
-    static final Set<MeterType> PRICED_TYPES = EnumSet.of(MeterType.ELECTRICITY, MeterType.EV_CHARGER);
+    /** Types priced by GET /meters/{id}/cost. */
+    static final Set<MeterType> PRICED_TYPES = EnumSet.of(MeterType.ELECTRICITY, MeterType.EV_CHARGER, MeterType.SOLAR);
+    /** Priced types whose amounts are credits (negated). Must be a subset of PRICED_TYPES. */
+    static final Set<MeterType> CREDIT_TYPES = EnumSet.of(MeterType.SOLAR);
     static final Pattern MONTH = Pattern.compile("[0-9]{4}-(0[1-9]|1[0-2])");
 
     /** Money values are pre-formatted strings; kwh is a plain JSON number. */
@@ -54,7 +56,9 @@ public class CostController {
         if (rates == null) {
             throw NoTariffException.forMeterTypeInMonth(meter.type(), ym);
         }
-        MonthlyCost.Result c = MonthlyCost.calculate(ym, rates, readings.readingsOf(id));
+        MonthlyCost.Direction direction = CREDIT_TYPES.contains(meter.type())
+                ? MonthlyCost.Direction.CREDIT : MonthlyCost.Direction.CHARGE;
+        MonthlyCost.Result c = MonthlyCost.calculate(ym, rates, readings.readingsOf(id), direction);
         return new CostResponse(id, ym.toString(), version.effectiveFrom().toString(), Tariffs.CURRENCY,
                 MonthlyCost.energy(c.kwh()), MonthlyCost.money(c.unroundedAmount()), c.amount().toPlainString(),
                 List.of(band(c.day()), band(c.night())));

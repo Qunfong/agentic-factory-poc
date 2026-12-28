@@ -21,11 +21,13 @@ def prompt_from(workflow):
 @unittest.skipIf(BASH is None, "bash is not installed")
 class IssuePromptEscapingTest(unittest.TestCase):
     def test_title_and_body_are_escaped_like_review_feedback(self):
-        for workflow in ("08-design.yml", "10-spec.yml"):
+        inside_before_body = {"08-design.yml": f"Title: {feedback.defuse(TITLE)}\n\n", "10-spec.yml": ""}
+        for workflow, title_line in inside_before_body.items():
             with self.subTest(workflow):
                 prompt = prompt_from(workflow)
-                self.assertIn(feedback.defuse(TITLE), prompt)
-                self.assertIn(f"<untrusted-issue-text>\n{feedback.defuse(BODY)}\n</untrusted-issue-text>", prompt)
+                self.assertEqual(prompt.count(feedback.defuse(TITLE)), 1)
+                self.assertIn(f"<untrusted-issue-text>\n{title_line}{feedback.defuse(BODY)}\n</untrusted-issue-text>",
+                              prompt)
                 self.assertEqual(prompt.count("<"), 2)
 
 

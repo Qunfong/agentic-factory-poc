@@ -6,6 +6,7 @@ sys.path.insert(0, str(TOOLS))
 import responses_api  # noqa: E402
 import write_scenarios as w  # noqa: E402
 
+TITLE = "GET /x returns the thing"
 BODY = """### Problem and user
 
 AC-9: not a criterion, this is the problem text.
@@ -152,6 +153,7 @@ class MainTest(unittest.TestCase):
 
         out = io.StringIO()
         with unittest.mock.patch.object(w, "issue_body", return_value=BODY), \
+                unittest.mock.patch.object(w, "issue_title", return_value=TITLE), \
                 unittest.mock.patch.object(w, "public_readme", return_value=README), \
                 unittest.mock.patch.object(w, "compiles", compiles if callable(compiles) else lambda repo: compiles), \
                 unittest.mock.patch.object(responses_api, "settings", return_value=("https://x/openai/v1", "key")), \
@@ -166,6 +168,7 @@ class MainTest(unittest.TestCase):
         self.assertNotIn("assertEquals", out)
         asked = json.dumps(self.sent[0])
         self.assertIn("AC-F7-2", asked)
+        self.assertIn(f"Feature title: {TITLE}", asked)
         self.assertNotIn("secret process text", asked)
         self.assertNotIn("not a criterion", asked)
 
