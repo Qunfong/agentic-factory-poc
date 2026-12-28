@@ -24,6 +24,18 @@ class Refused(Exception):
     pass
 
 
+class NoExceptionNeeded(Refused):
+    pass
+
+
+class SomeoneElsesWork(Refused):
+    pass
+
+
+class OpenFinding(str):
+    pass
+
+
 def parse_review(body):
     reviewed = REVIEWED_COMMIT_RE.findall(body)
     answered = {cells[2].strip() for cells in (line.split("|") for line in body.splitlines())
@@ -42,7 +54,7 @@ def exception_class(tier, author, me):
         return AGENT_PR
     if author["login"] == me:
         return OWN_PR
-    raise Refused(f"PR is by {author['login']}: someone else's work gets a normal review, not an exception")
+    raise SomeoneElsesWork(f"PR is by {author['login']}: someone else's work gets a normal review, not an exception")
 
 
 def review_refusals(comments, head, covers, accepted):
@@ -55,7 +67,8 @@ def review_refusals(comments, head, covers, accepted):
         out.append(f"AI review is for commit {reviewed or 'unknown'}, not for head {head[:12]}")
     if len(answered) < QUORUM:
         out.append(f"AI review is incomplete: {len(answered)} reviewer(s) answered, {QUORUM} needed")
-    out += [f"open {severity} finding #{i}: pass --accept {i}=REASON" for i, severity in sorted(findings.items())
+    out += [OpenFinding(f"open {severity} finding #{i}: pass --accept {i}=REASON")
+            for i, severity in sorted(findings.items())
             if i not in accepted]
     return out, answered
 
@@ -69,7 +82,8 @@ def assess(github, number, accepted):
     kind = exception_class(tier, pr["author"], me)
     behind = github.behind(pr["headRefOid"])
     if kind == AGENT_PR and not behind and me not in github.commit_logins(number):
-        raise Refused("no exception needed: you did not push to this agent PR, so approve it and merge normally")
+        raise NoExceptionNeeded("no exception needed: you did not push to this agent PR, "
+                                "so approve it and merge normally")
     refusals, answered = [], []
     if kind != DOCS_PR:
         refusals, answered = review_refusals(github.comments(number), pr["headRefOid"], github.covers, accepted)
