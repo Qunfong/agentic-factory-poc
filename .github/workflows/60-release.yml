@@ -95,6 +95,15 @@ jobs:
             *,required_reviewers,*) echo "production has a required reviewer" ;;
             *) echo "::error::production has no required reviewer (rules: ${rules:-none}); refusing to deploy"; exit 1 ;;
           esac
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: {ref: master, fetch-depth: 0, persist-credentials: false}
+      - name: "Refuse a release that master has moved past"
+        run: |
+          set -euo pipefail
+          if ! git diff --quiet "$GITHUB_SHA" HEAD -- app; then
+            echo "::error::app/ on master differs from $GITHUB_SHA; approve the newer release instead"
+            exit 1
+          fi
       - env:
           IMAGE: ${{ needs.build.outputs.image }}
         run: echo "Deploy $IMAGE to production behind a feature flag (replace with your deploy step)"

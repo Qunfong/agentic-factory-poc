@@ -161,7 +161,7 @@ State on 2026-12-28.
 | --- | --- |
 | Real deployment | The release builds an image and asks for approval; the staging and production steps only print a line |
 | Proof that sealed scenarios catch what tests and AI review miss | Not measured; the experiment is in the [product plan](docs/product/plan.md) |
-| Regression gate | Older criteria do not block a work-item PR. On 2026-12-28 three of them fail, so the `acceptance` job is red without blocking |
+| Regression gate | Older criteria do not block a work-item PR. A failing one turns the `acceptance` job red without blocking |
 | Auto-merge and the automatic fix round | Built; no merge by the bot yet, and no recorded run that turned a red PR green |
 | Cost control | No spend cap, no kill switch, no cost record per run |
 | Separation of duties | One person holds every human role |
