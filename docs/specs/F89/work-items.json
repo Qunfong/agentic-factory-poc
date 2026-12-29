@@ -9,6 +9,8 @@
       "app/src/test/java/com/example/meter/MeterListTest.java",
       "README.md"
     ],
-    "depends_on": []
+    "depends_on": [],
+    "no_scenario": ["AC-F89-3"],
+    "no_scenario_reason": "An empty registry cannot be reached over HTTP: the hidden scenarios share one running app, other scenarios register meters first and no endpoint removes a meter. Covered by MeterListTest."
   }
 ]
