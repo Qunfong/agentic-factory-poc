@@ -64,7 +64,7 @@ Rule check:
 `stream()`). It uses that list as the set of meters in the response. It does not call `findAll()` again after the
 readings are read. The result: for every meter in the response, every reading stored for it before `health()` began is
 part of the readings snapshot. Its statuses are then computed from that snapshot with the unchanged F161 rules. A stored
-reading whose `takenAt` is after `now` is still ignored, as F161 AC-4 requires; that is not "lacking" a reading.
+reading whose `takenAt` is after `now` is still ignored, as the fourth criterion of F161 requires; that is not "lacking" a reading.
 
 This cannot be reached by a black-box scenario (the issue says so), so it is listed under `no_scenario` in
 `work-items.json`. Cover it with a new unit test, `MeterHealthConsistencyTest`, that makes the race deterministic. Sketch:
@@ -100,4 +100,4 @@ each id appears once with the expected statuses.
 
 None. The issue gives the business rule completely. Interpretation used, not a new rule: "a meter never lacks a reading"
 means the reading is part of the snapshot used for the status. Readings with a future `takenAt` remain ignored, as in
-F161 AC-4, which keeps AC-F197-2's "same statuses as before".
+the fourth criterion of F161, which keeps AC-F197-2's "same statuses as before".
