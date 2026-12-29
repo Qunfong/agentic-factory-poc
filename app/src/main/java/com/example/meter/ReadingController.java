@@ -146,13 +146,15 @@ public class ReadingController implements ReadingSource {
     @GetMapping("/meters/health")
     public List<MeterHealth> health() {
         Instant now = Instant.now(); // one "now" for every meter in this response
+        // registry before readings: add() checks the registry before storing, so every listed meter's earlier readings are in the snapshot
+        List<Meter> registered = meters.findAll();
         Map<String, List<Reading>> byMeter = new HashMap<>();
         for (Reading r : readings) { // snapshot iterator: consistent under concurrent writes
             if (!r.takenAt().isAfter(now)) {
                 byMeter.computeIfAbsent(r.meterId(), k -> new ArrayList<>()).add(r);
             }
         }
-        return meters.findAll().stream()
+        return registered.stream()
                 .map(m -> {
                     List<Reading> own = byMeter.getOrDefault(m.id(), List.of()).stream()
                             .sorted(Comparator.comparing(Reading::takenAt).reversed())
