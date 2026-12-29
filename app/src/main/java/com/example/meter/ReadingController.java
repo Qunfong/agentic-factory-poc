@@ -146,7 +146,6 @@ public class ReadingController implements ReadingSource {
     @GetMapping("/meters/health")
     public List<MeterHealth> health() {
         Instant now = Instant.now(); // one "now" for every meter in this response
-        // registry before readings: add() checks the registry before storing, so every listed meter's earlier readings are in the snapshot
         List<Meter> registered = meters.findAll();
         Map<String, List<Reading>> byMeter = new HashMap<>();
         for (Reading r : readings) { // snapshot iterator: consistent under concurrent writes

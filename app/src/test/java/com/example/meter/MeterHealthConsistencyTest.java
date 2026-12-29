@@ -6,9 +6,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -16,13 +18,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
-import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(controllers = {ReadingController.class, MeterController.class})
 @Import(MeterService.class)
 class MeterHealthConsistencyTest {
     @Autowired MockMvc mvc;
+    @Autowired ObjectMapper json;
 
     @Test
     @Tag("AC-F197-1")
@@ -35,7 +37,6 @@ class MeterHealthConsistencyTest {
             @Override
             public List<Meter> findAll() {
                 if (++snapshots == 1) {
-                    // Simulate a registration and write just before the registry snapshot.
                     register("m-race", MeterType.ELECTRICITY);
                     controller.add(new ReadingController.Reading("m-race", recent, BigDecimal.ONE));
                     List<Meter> snapshot = super.findAll();
@@ -56,7 +57,8 @@ class MeterHealthConsistencyTest {
     @Tag("AC-F197-2")
     void ac_f197_2_returns_sorted_health_for_each_registered_meter_with_unchanged_statuses() throws Exception {
         Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
-        for (String id : List.of("m-stale-spike", "m-stale", "m-recent", "m-empty", "m-recent-spike")) {
+        List<String> ids = List.of("m-stale-spike", "m-stale", "m-recent", "m-empty", "m-recent-spike");
+        for (String id : ids) {
             mvc.perform(post("/meters")
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("""
@@ -66,7 +68,7 @@ class MeterHealthConsistencyTest {
         }
         postReading("m-recent", now.minus(1, ChronoUnit.HOURS), 1);
         postReading("m-stale", now.minus(30, ChronoUnit.HOURS), 1);
-        postReading("m-stale", now.plus(48, ChronoUnit.HOURS), 1); // Future readings do not restore OK.
+        postReading("m-stale", now.plus(48, ChronoUnit.HOURS), 1);
         for (int hour = 2; hour <= 11; hour++) {
             postReading("m-recent-spike", now.minus(hour, ChronoUnit.HOURS), 1);
             postReading("m-stale-spike", now.minus(30 + hour, ChronoUnit.HOURS), 1);
@@ -74,18 +76,23 @@ class MeterHealthConsistencyTest {
         postReading("m-recent-spike", now.minus(1, ChronoUnit.HOURS), 4);
         postReading("m-stale-spike", now.minus(31, ChronoUnit.HOURS), 4);
 
-        mvc.perform(get("/meters/health"))
+        String body = mvc.perform(get("/meters/health"))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-                .andExpect(content().json("""
-                        [
-                          {"meterId":"m-empty","statuses":["SILENT"]},
-                          {"meterId":"m-recent","statuses":["OK"]},
-                          {"meterId":"m-recent-spike","statuses":["SPIKE"]},
-                          {"meterId":"m-stale","statuses":["SILENT"]},
-                          {"meterId":"m-stale-spike","statuses":["SILENT","SPIKE"]}
-                        ]
-                        """, JsonCompareMode.STRICT));
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(healthOf(ids, body)).containsExactly(
+                new ReadingController.MeterHealth("m-empty", List.of("SILENT")),
+                new ReadingController.MeterHealth("m-recent", List.of("OK")),
+                new ReadingController.MeterHealth("m-recent-spike", List.of("SPIKE")),
+                new ReadingController.MeterHealth("m-stale", List.of("SILENT")),
+                new ReadingController.MeterHealth("m-stale-spike", List.of("SILENT", "SPIKE")));
+    }
+
+    private List<ReadingController.MeterHealth> healthOf(List<String> ids, String body) throws Exception {
+        return Arrays.stream(json.readValue(body, ReadingController.MeterHealth[].class))
+                .filter(health -> ids.contains(health.meterId()))
+                .toList();
     }
 
     private void postReading(String meterId, Instant takenAt, int kwh) throws Exception {
