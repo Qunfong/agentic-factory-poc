@@ -118,7 +118,7 @@ The review is advisory. This pull request touched billing code, which is red tie
 
 ![Release run with four green jobs and a production deployment approved by the maintainer](docs/images/release-approval.png)
 
-The approval is real; the deployment is not yet. The staging and production steps only print a line. Orchestration in this POC is GitHub Actions plus issue labels and workflow dispatch; production would replace it with a durable workflow engine (ADR-015).
+The approval is real; the deployment is not yet. The staging and production steps only print a line. Orchestration in this POC is GitHub Actions plus issue labels and workflow dispatch; production would replace it with a durable workflow engine.
 
 ### Result: the running feature
 
@@ -128,12 +128,9 @@ There is no hosted environment behind the release, so run the merged code yourse
 mvn -f app/pom.xml spring-boot:run
 ```
 
-Register a meter, post the two readings of AC-1 and ask for the month:
+With the `POST /meters` and `POST /readings` commands under [HTTP API](#http-api), register the electricity meter `m-1` and post the two readings of AC-1: `kwh` 10 at `2026-03-02T11:00:00Z` and `kwh` 5 at `2026-03-07T11:00:00Z`. Then ask for the month:
 
 ```bash
-curl -i -X POST http://localhost:8080/meters -H 'Content-Type: application/json' -d '{"id":"m-1","type":"electricity"}'
-curl -i -X POST http://localhost:8080/readings -H 'Content-Type: application/json' -d '{"meterId":"m-1","takenAt":"2026-03-02T11:00:00Z","kwh":10}'
-curl -i -X POST http://localhost:8080/readings -H 'Content-Type: application/json' -d '{"meterId":"m-1","takenAt":"2026-03-07T11:00:00Z","kwh":5}'
 curl "http://localhost:8080/meters/m-1/cost?month=2026-03"
 ```
 
