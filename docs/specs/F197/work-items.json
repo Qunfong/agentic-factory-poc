@@ -1,0 +1,14 @@
+[
+  {
+    "id": "WI-1",
+    "title": "GET /meters/health reads the meter registry (meters.findAll) before any reading, so a meter in the response never lacks a reading stored before the request; response, order and statuses unchanged",
+    "ac_ids": ["AC-F197-1", "AC-F197-2"],
+    "no_scenario": ["AC-F197-1"],
+    "no_scenario_reason": "AC-F197-1 is about the order of two reads under concurrent writes; a black-box HTTP scenario cannot place a write between them deterministically (the issue says so). Covered by MeterHealthConsistencyTest, which injects a register-and-post inside MeterService.findAll() and fails on the old order.",
+    "paths": [
+      "app/src/main/java/com/example/meter/ReadingController.java",
+      "app/src/test/java/com/example/meter/MeterHealthConsistencyTest.java"
+    ],
+    "depends_on": []
+  }
+]
