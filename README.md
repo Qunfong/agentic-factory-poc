@@ -10,7 +10,7 @@ flowchart LR
   S -->|person merges| T[Tester<br/>OpenAI]
   T --> B[Builder<br/>Claude]
   B --> V{Verify<br/>build, static,<br/>sealed scenarios}
-  V -->|build or static red<br/>max 2 rounds| T
+  V -->|build or static red<br/>max 2 rounds| B
   V -->|green| R[Review<br/>3 model families]
   R --> M([Merge])
   M --> P([Production<br/>person approves])
@@ -22,13 +22,135 @@ A person merges, except that a cleanly reviewed pull request outside the red ris
 
 *The demo service's overview page, built by the factory ([PR 131](https://github.com/Qunfong/agentic-factory-poc/pull/131)). The data is made up.*
 
+## From issue to production
+
+One real feature, the monthly cost of a meter ([issue 164](https://github.com/Qunfong/agentic-factory-poc/issues/164)), from what you type to what the service answers. The screens are real; GitHub's top bar and the avatars are cut out or hidden.
+
+[Input](#input-the-issue) → [Process](#process) (spec, build, feedback, merge and release) → [Result](#result-the-running-feature)
+
+### Input: the issue
+
+**You do:** open **Issues → New issue → Feature**, fill in the title, *Problem and user* and numbered *Acceptance criteria*, tick the two readiness boxes and click **Create**.
+
+![Recording of the Feature issue form being filled in with the title and acceptance criteria of issue 164, not submitted](docs/images/issue-form.gif)
+
+![The filled Feature issue form](docs/images/issue-form.png)
+
+The title and criteria of issue 164, exactly as they stand:
+
+```text
+GET /meters/{id}/cost?month=YYYY-MM returns the monthly cost of an electricity or ev_charger meter
+```
+
+```text
+AC-1: For an electricity meter with 10 kWh at 2026-03-02T11:00:00Z and 5 kWh at 2026-03-07T11:00:00Z, GET /meters/{id}/cost?month=2026-03 returns 200 with {"meterId", "month": "2026-03", "tariffVersion": "2026-01", "currency": "EUR", "kwh": 15, "unroundedAmount": "4.05", "amount": "4.05", "bands": [{"band": "day", "kwh": 10, "rate": "0.30", "amount": "3.00"}, {"band": "night", "kwh": 5, "rate": "0.21", "amount": "1.05"}]}; both bands are always present, money is a JSON string with at least 2 decimals and no further trailing zeros, kwh is a JSON number.
+AC-2: Month and band follow Europe/Amsterdam, night being 23:00 (inclusive) to 07:00 (exclusive) and all of Saturday and Sunday: on a weekday 2026-03-02T21:30:00Z (22:30) is day and 2026-03-02T22:00:00Z (23:00) is night; 2026-01-05T04:30:00Z and 2026-07-06T03:30:00Z (05:30) are night; 2026-03-02T06:00:00Z (07:00) is day; 2026-03-31T22:30:00Z counts in month 2026-04.
+AC-3: Only the month total is rounded, half up to 2 decimals: three weekday day readings of 0.025 kWh give a day band amount "0.0225" and amount "0.02", and one of 0.15 kWh gives unroundedAmount "0.045" and amount "0.05".
+AC-4: A month without readings gives kwh 0 and amount "0.00"; an unregistered meter gives 404 /problems/meter-not-found; a missing month or one not strictly YYYY-MM gives 400 /problems/validation-failed naming month; a gas, battery or transformer meter, or a month before 2026-01, gives 422 /problems/no-tariff with a detail naming the meter type or the month. A solar meter also gives 422 until the solar feature ships, so no scenario asserts on solar here.
+```
+
+Issue 164 was drafted by the factory from a [design idea](https://github.com/Qunfong/agentic-factory-poc/issues/122), so it has no *Problem and user* text; the recording leaves that field empty. The form requires it when you file one yourself.
+
+Before you label it, draft the sealed scenarios, read them and commit them to your private acceptance repository ([commands](#local-maintainer-tools)). Then add the label: on the issue, **Labels → `gate:intent-approved`**. Nothing runs until a product owner does this.
+
+![Issue 164 with the labels feature and gate:intent-approved](docs/images/feature-issue.png)
+
+### Process
+
+| Step | The factory does | A person decides |
+| --- | --- | --- |
+| Spec | Opens a spec PR with spec, plan and work items | Merge it: the plan gate |
+| Build | Creates work-item issues, writes tests and code, opens a PR, runs the checks and the AI review | Nothing, unless you want changes |
+| Feedback | Runs the builder again with your comments | Comment, then add `factory:fix` |
+| Merge | Merges by itself only a cleanly reviewed PR outside the red risk tier | Merge everything else |
+| Release | Builds an image and runs the staging step | Approve production |
+
+Work that touches `tools/` is built by a person. Larger ideas start one step earlier: a design issue with the same label gives a design PR, and merging it gives draft feature issues. Workflow by workflow: [factory architecture](docs/design/factory-flow.md).
+
+#### 1. Spec pull request
+
+**You do:** read `spec.md`, `plan.md` and `work-items.json` under **Files changed**. Then approve (**Submit review → Approve**) and click **Squash and merge**. As the only maintainer you cannot approve as a second person; use [`solo_merge.py`](#local-maintainer-tools), which records why.
+
+![Recording of spec pull request 183: overview, changed files and the recorded solo-maintainer exception](docs/images/spec-pr.gif)
+
+![Spec pull request 183, opened by the factory bot](docs/images/spec-pr.png)
+
+For this feature the maintainer ran a script that merged the spec PR; the record on the PR says so.
+
+#### 2. Work-item pull request
+
+**Automatic:** the tester writes tests, the builder writes the code, the PR opens, `40 verify` runs, and three model families review it.
+
+![Recording of pull request 185: overview, verify run, AI review and changed files](docs/images/work-item-pr.gif)
+
+![Pull request 185 with the labels agent, tier:red and needs-human-review](docs/images/work-item-pr.png)
+
+![Verify run for pull request 185: build-test, static, scope and required are green, acceptance is red](docs/images/verify-run.png)
+
+The red `acceptance` job is real. All four criteria of this work item passed; three older criteria failed. Only the work item's own criteria block its pull request, which is a [known gap](#what-is-proven-and-what-is-not).
+
+![AI review comment: three reviewer families, single-source findings verified by another family, red tier so a person must review](docs/images/ai-review.png)
+
+The review is advisory. This pull request touched billing code, which is red tier, so a person had to merge it.
+
+#### 3. Give feedback on the pull request
+
+**You do:**
+
+1. Under **Files changed**, click **+** on a line, write what must change and click **Comment**, or **Start a review** and then submit the review. A pending review is not visible to the factory.
+2. On the pull request, **Labels → `factory:fix`**.
+
+![Recording of adding a line comment and finding the factory:fix label, without submitting or applying either](docs/images/feedback.gif)
+
+![A line comment on a changed file, typed but not submitted](docs/images/feedback-comment.png)
+
+![The label picker showing factory:fix](docs/images/feedback-label.png)
+
+**What the builder reads:** line comments, conversation comments and review summaries on that open PR, written by a maintainer or admin. The newest 50 are passed on, each cut at 2000 characters. Comments from bots, the AI review included, and from people with less access are left out: to have a review finding fixed, say so in your own comment. Only the builder runs again; the tests of the first round stay.
+
+**Limits:** two fix rounds per work item, shared with the automatic rounds after a red build or static check. The label removes itself. After the cap the work item gets `escalated` and you take over: push your own commits to the `wi-<n>` branch, or close the PR.
+
+**Spec and design pull requests** have no feedback loop, so `factory:fix` does nothing there. Edit the files on the PR's branch yourself. You can also change the issue text and add the intent label again, which runs the writer once more; it reads the issue, not the PR comments.
+
+#### 4. Merge and release
+
+**You do:** merge as in step 1. Then open **Actions → 60 release →** the run, click **Review deployments**, tick `production` and click **Approve and deploy**.
+
+![Release run with four green jobs and a production deployment approved by the maintainer](docs/images/release-approval.png)
+
+The approval is real; the deployment is not yet. The staging and production steps only print a line. Orchestration in this POC is GitHub Actions plus issue labels and workflow dispatch; production would replace it with a durable workflow engine.
+
+### Result: the running feature
+
+There is no hosted environment behind the release, so run the merged code yourself:
+
+```bash
+mvn -f app/pom.xml spring-boot:run
+```
+
+With the `POST /meters` and `POST /readings` commands under [HTTP API](#http-api), register the electricity meter `m-1` and post the two readings of AC-1: `kwh` 10 at `2026-03-02T11:00:00Z` and `kwh` 5 at `2026-03-07T11:00:00Z`. Then ask for the month:
+
+```bash
+curl "http://localhost:8080/meters/m-1/cost?month=2026-03"
+```
+
+The response, which matches AC-1:
+
+```json
+{"meterId":"m-1","month":"2026-03","tariffVersion":"2026-01","currency":"EUR","kwh":15,"unroundedAmount":"4.05","amount":"4.05","bands":[{"band":"day","kwh":10,"rate":"0.30","amount":"3.00"},{"band":"night","kwh":5,"rate":"0.21","amount":"1.05"}]}
+```
+
+![Recording of the cost request for an empty month and for March in a browser](docs/images/request.gif)
+
+![The pretty-printed cost response for March 2026](docs/images/cost-response.png)
+
 ## What is proven and what is not
 
-State on 2026-12-27.
+State on 2026-12-28.
 
 | Proven | Evidence |
 | --- | --- |
-| Agents wrote 16 work-item pull requests that were merged; 9 without a commit by a person, 7 needed one | [merged PRs by the factory bot](https://github.com/Qunfong/agentic-factory-poc/pulls?q=is%3Apr+is%3Amerged+author%3Aapp%2Fagentic-factory-bot-qunfong) |
+| Agents wrote 23 work-item pull requests that were merged; 15 without a commit by a person (branch updates aside), 8 needed one | [merged PRs by the factory bot](https://github.com/Qunfong/agentic-factory-poc/pulls?q=is%3Apr+is%3Amerged+author%3Aapp%2Fagentic-factory-bot-qunfong) |
 | A feature goes from label to spec PR in about 3 to 4 minutes, and from spec merge to verified PR in about 6 to 9 | [measured runs](collab/measure/README.md) |
 | Sealed scenarios run against the built app and block a work-item PR whose own criteria have no passing scenario | [ADR-0022](docs/adr/0022-scenario-gate-for-new-work.md), [measured runs](collab/measure/README.md) |
 | AI review raised problems that the other checks passed | [measured runs](collab/measure/README.md) |
@@ -39,7 +161,7 @@ State on 2026-12-27.
 | --- | --- |
 | Real deployment | The release builds an image and asks for approval; the staging and production steps only print a line |
 | Proof that sealed scenarios catch what tests and AI review miss | Not measured; the experiment is in the [product plan](docs/product/plan.md) |
-| Regression gate | Some older criteria have no scenario, so the `acceptance` job can be red without blocking |
+| Regression gate | Older criteria do not block a work-item PR. On 2026-12-28 three of them fail, so the `acceptance` job is red without blocking |
 | Auto-merge and the automatic fix round | Built; no merge by the bot yet, and no recorded run that turned a red PR green |
 | Cost control | No spend cap, no kill switch, no cost record per run |
 | Separation of duties | One person holds every human role |
@@ -129,19 +251,39 @@ curl -i -X POST http://localhost:8080/readings \
 
 Diagram, trust boundaries and stages: [factory architecture](docs/design/factory-flow.md).
 
-## Flow
+## Local maintainer tools
 
-| Stage | Trigger | Who | Workflow |
-| --- | --- | --- | --- |
-| 1 Design and intent | Feature issue (template) + label `gate:intent-approved` | Product owner | `10-spec.yml` checks the role |
-| 2 Spec and plan | Intent gate | Spec writer (Claude + spec-shape skill) opens a spec PR | `10-spec.yml` |
-| 3 Breakdown | **Merging the spec PR = plan gate** (CODEOWNERS: tech lead) | Script creates work-item issues | `20-breakdown.yml`, `25-dispatch.yml` (WIP limit) |
-| 4 Implementation | Dispatch per work item | Tester (OpenAI Codex) writes tests, builder (Claude Code + its pinned skills) implements | `30-build.yml` |
-| 5 Verify | PR or merge queue | Build, tests, gitleaks, Semgrep, hidden acceptance (separate repo) | `40-verify.yml`, `45-fix-round.yml` (max 2 rounds) |
-| 6 Review and merge | Verify green | AI review: OpenAI, Moonshot and DeepSeek, 2-of-3 consensus, cross-family verification of single-source findings; **merge = human** | `50-review.yml`, branch protection |
-| 7 Release | Merge to `master` | Staging automatic; **production = release owner** (environment approval) | `60-release.yml` |
+Run these from a clone of your repository, with Python 3 and a signed-in `gh` CLI.
 
-Orchestration in this POC is GitHub Actions plus issue labels and workflow dispatch. Production replaces this with a durable workflow engine (ADR-015).
+See what waits for you:
+
+```bash
+python tools/factory_status.py
+```
+
+Draft the sealed scenarios for feature issue 12. This needs a local clone of the acceptance repository, Java and Maven, and the Azure AI key in `AZURE_OPENAI_API_KEY` (the script asks if it is missing):
+
+```bash
+python tools/write_scenarios.py 12 --repo-dir ../meter-acceptance
+```
+
+Read the file it wrote. Then start the service from `master` and run the scenarios against it:
+
+```bash
+python tools/write_scenarios.py 12 --repo-dir ../meter-acceptance --app-url http://localhost:8080
+```
+
+Bring a pull request up to date with `master`. It verifies, commits in a temporary worktree and prints the push command. It runs the branch's tests on your machine, so read an agent's pull request first:
+
+```bash
+python tools/merge_master.py 34
+```
+
+Merge as the only maintainer, with a recorded reason ([ADR-0021](docs/adr/0021-solo-maintainer-merge-exception.md)). `--dry-run` shows what would happen:
+
+```bash
+python tools/solo_merge.py 34 --reason "read the diff and the review" --dry-run
+```
 
 ## Model families
 
